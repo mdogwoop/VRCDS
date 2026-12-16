@@ -98,4 +98,20 @@ THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, \
 EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF \
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.",
     },
+    LicenseEntry {
+        name: "Banner Music",
+        license: "Melody Loops",
+        text: "3DS HOME Menu Banner Audio\n\n\
+Track: Passing Through\n\
+Author: Erick McNerney\n\
+Source: Melody Loops (https://www.melodyloops.com/tracks/passing-through/)\n\
+License: Melody Loops Royalty-Free End User License Agreement\n\n\
+NOTICE (EXCLUDED FROM GNU GPLv3):\n\
+This banner audio asset is licensed under a separate commercial \
+royalty-free license and is NOT covered by the GNU GPLv3 license of \
+VRCDS source code.\n\n\
+It is included solely as part of the compiled VRCDS application \
+package and may NOT be extracted, resold, or redistributed \
+standalone.",
+    },
 ];

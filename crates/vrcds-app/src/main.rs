@@ -9,6 +9,8 @@
 //! - 05 / 06 · 我的页面（空心/实心双态 + 真实透明徽章 + 社交链接点击扫码 + 铅笔改状态 + 底部设置/退出登录）
 
 #[cfg(target_os = "horizon")]
+mod i18n;
+#[cfg(target_os = "horizon")]
 mod images;
 #[cfg(target_os = "horizon")]
 mod licenses;
@@ -33,7 +35,8 @@ fn main() {
     use vrcds_store::scroll::{DualScreenScroll, BOTTOM_LIST_VIEWPORT_H};
     use vrcds_ui_c2d::{theme, C2dRenderer};
 
-    use crate::images::{cache_total_bytes, clear_image_cache, format_cache_size};
+    use crate::images::{clear_image_cache, format_cache_size};
+    use crate::i18n::ui_text;
     use crate::licenses::OPEN_SOURCE_LICENSES;
     use crate::net::{
         load_app_lang, load_saved_accounts, save_app_lang, spawn_net_worker, upsert_saved_account,
@@ -85,7 +88,9 @@ fn main() {
         Licenses,
     }
 
-    let mut saved_accounts: Vec<SavedAccount> = load_saved_accounts();
+    let mut app_lang: AppLang = load_app_lang();
+    let _ = cmd_tx.send(NetCmd::SetLang(app_lang));
+    let mut saved_accounts: Vec<SavedAccount> = load_saved_accounts(app_lang);
     let mut account_selected: usize = 0;
 
     let mut mode = if saved_accounts.is_empty() {
@@ -96,7 +101,7 @@ fn main() {
     let mut active_tab: usize = 0;
     let mut auth_cookie: Option<String> = None;
     let mut qr_code: Option<QrCode> = None;
-    let mut status_msg = String::from("正在向 VRChat 申请二维码...");
+    let mut status_msg = ui_text(app_lang).qr_status_requesting.to_string();
     let mut login_selected_btn: usize = 0;
 
     let mut friends: Vec<FriendSummary> = Vec::new();
@@ -104,7 +109,6 @@ fn main() {
     let mut offline_loaded: bool = false;
     let mut favorites = FriendFavoritesData::default();
     let mut friend_cat: usize = 0; // 0=在线, 1=离线, 2/3/4=收藏分组 0/1/2
-    let mut app_lang: AppLang = load_app_lang();
     let mut pwd_username = String::new();
     let mut pwd_password = String::new();
     let mut pwd_selected_btn: usize = 0;
@@ -203,12 +207,15 @@ fn main() {
             match evt {
                 NetEvent::QrReady { url } => {
                     qr_code = QrCode::new(url.as_bytes()).ok();
-                    status_msg = String::from("需在手机安装 VRChat 官方 App 扫码登录");
+                    if mode == AppMode::QrLogin {
+                        status_msg = ui_text(app_lang).qr_status_scan_hint.to_string();
+                    }
                 }
                 NetEvent::TwoFactorRequired { cookie, is_email_otp } => {
-                    let hint = if is_email_otp { "输入 6 位邮箱 2FA 码" } else { "输入 6 位验证器 2FA 码" };
+                    let ui = ui_text(app_lang);
+                    let hint = if is_email_otp { ui.kb_email_2fa } else { ui.kb_totp_2fa };
                     if let Some(code) = prompt_keyboard(&c2d, true, hint, false) {
-                        status_msg = String::from("正在校验 2FA...");
+                        status_msg = ui.status_verifying_2fa.to_string();
                         let _ = cmd_tx.send(NetCmd::VerifyTwoFactor { cookie, code, is_email_otp });
                     }
                 }
@@ -216,7 +223,7 @@ fn main() {
                     auth_cookie = Some(cookie.clone());
                     mode = AppMode::MainTabs;
                     active_tab = 0;
-                    status_msg = String::from("正在同步好友与房间...");
+                    status_msg = ui_text(app_lang).status_syncing.to_string();
                     let _ = cmd_tx.send(NetCmd::RefreshAll(cookie));
                 }
                 NetEvent::FriendsLoaded(list) => {
@@ -244,12 +251,24 @@ fn main() {
                     offline_loaded = true;
                     offline_friends = list;
                     if friend_cat == 1 {
+                        let prev_y = friends_scroll.scroll_y;
                         let f_h = (offline_friends.len() as i32) * FRIEND_ITEM_STRIDE + 48;
                         friends_scroll = DualScreenScroll::new(f_h);
+                        friends_scroll.scroll_by(prev_y);
+                    } else if friend_cat >= 2 {
+                        let prev_y = friends_scroll.scroll_y;
+                        let ids = &favorites.group_user_ids[friend_cat - 2];
+                        let cnt = friends.iter().filter(|f| ids.contains(&f.id)).count()
+                            + offline_friends.iter().filter(|f| ids.contains(&f.id)).count();
+                        friends_scroll = DualScreenScroll::new((cnt as i32) * FRIEND_ITEM_STRIDE + 48);
+                        friends_scroll.scroll_by(prev_y);
                     }
                 }
                 NetEvent::FavoritesLoaded(fav) => {
                     favorites = fav;
+                }
+                NetEvent::CacheSizeReady(bytes) => {
+                    settings_cache_label = format_cache_size(bytes);
                 }
                 NetEvent::InstanceLoaded(inst) => {
                     instances.insert(inst.location.clone(), inst);
@@ -263,6 +282,7 @@ fn main() {
                             &brief.display_name,
                             c,
                             av_thumb.as_deref(),
+                            app_lang,
                         );
                         if let Some(ref p) = profile {
                             if let Some(av) = av_thumb {
@@ -356,7 +376,7 @@ fn main() {
                     auth_cookie = None;
                     mode = AppMode::QrLogin;
                     qr_code = None;
-                    status_msg = String::from("会话已过期，正在重新生成二维码...");
+                    status_msg = ui_text(app_lang).qr_status_session_expired.to_string();
                     let _ = cmd_tx.send(NetCmd::StartDeviceLogin);
                 }
                 NetEvent::Error(e) => {
@@ -454,12 +474,12 @@ fn main() {
                         auth_cookie = Some(cookie.clone());
                         mode = AppMode::MainTabs;
                         active_tab = 0;
-                        status_msg = String::from("正在加载...");
+                        status_msg = ui_text(app_lang).loading.to_string();
                         let _ = cmd_tx.send(NetCmd::RefreshAll(cookie));
                     } else {
                         mode = AppMode::QrLogin;
                         qr_code = None;
-                        status_msg = String::from("正在向 VRChat 申请二维码...");
+                        status_msg = ui_text(app_lang).qr_status_requesting.to_string();
                         let _ = cmd_tx.send(NetCmd::StartDeviceLogin);
                     }
                 }
@@ -490,7 +510,7 @@ fn main() {
                 if trigger {
                     if login_selected_btn == 0 {
                         qr_code = None;
-                        status_msg = String::from("正在重新申请二维码...");
+                        status_msg = ui_text(app_lang).qr_status_regenerating.to_string();
                         let _ = cmd_tx.send(NetCmd::StartDeviceLogin);
                     } else {
                         let _ = cmd_tx.send(NetCmd::CancelDeviceLogin);
@@ -509,7 +529,7 @@ fn main() {
                 }
                 if down.contains(KeyPad::B) {
                     qr_code = None;
-                    status_msg = String::from("正在向 VRChat 申请二维码...");
+                    status_msg = ui_text(app_lang).qr_status_requesting.to_string();
                     mode = AppMode::QrLogin;
                     let _ = cmd_tx.send(NetCmd::StartDeviceLogin);
                 }
@@ -517,7 +537,7 @@ fn main() {
                 if let Some((tx, ty)) = tap_pos {
                     if ty >= 190 && (90..=230).contains(&tx) {
                         qr_code = None;
-                        status_msg = String::from("正在向 VRChat 申请二维码...");
+                        status_msg = ui_text(app_lang).qr_status_requesting.to_string();
                         mode = AppMode::QrLogin;
                         let _ = cmd_tx.send(NetCmd::StartDeviceLogin);
                     } else if (20..=300).contains(&tx) {
@@ -536,20 +556,20 @@ fn main() {
                 if trigger {
                     match pwd_selected_btn {
                         0 => {
-                            if let Some(u) = prompt_keyboard(&c2d, false, "VRChat 用户名或邮箱", false) {
+                            if let Some(u) = prompt_keyboard(&c2d, false, ui_text(app_lang).kb_username, false) {
                                 pwd_username = u;
                             }
                         }
                         1 => {
-                            if let Some(p) = prompt_keyboard(&c2d, false, "VRChat 密码", true) {
+                            if let Some(p) = prompt_keyboard(&c2d, false, ui_text(app_lang).kb_password, true) {
                                 pwd_password = p;
                             }
                         }
                         _ => {
                             if pwd_username.is_empty() || pwd_password.is_empty() {
-                                status_msg = String::from("请先输入用户名和密码");
+                                status_msg = ui_text(app_lang).status_enter_credentials.to_string();
                             } else {
-                                status_msg = String::from("正在验证账号密码...");
+                                status_msg = ui_text(app_lang).status_verifying_credentials.to_string();
                                 send_p0(NetCmd::LoginBasic {
                                     username: pwd_username.clone(),
                                     password: pwd_password.clone(),
@@ -603,7 +623,7 @@ fn main() {
                         let idx = ((ty - 36) / 38).min(3) as usize;
                         edit_status_val = status_cycle[idx];
                     } else if (150..=308).contains(&tx) && (36..=184).contains(&ty) {
-                        if let Some(new_desc) = prompt_keyboard(&c2d, false, "输入状态语", false) {
+                        if let Some(new_desc) = prompt_keyboard(&c2d, false, ui_text(app_lang).kb_status_desc, false) {
                             edit_status_desc = new_desc;
                         }
                     }
@@ -621,12 +641,14 @@ fn main() {
                         let new_lang = if tx < 160 { AppLang::ZhCn } else { AppLang::ZhTw };
                         app_lang = new_lang;
                         save_app_lang(app_lang);
-                        settings_toast = String::from("语言已切换");
+                        send_p0(NetCmd::SetLang(app_lang));
+                        settings_toast = ui_text(app_lang).toast_lang_changed.to_string();
                     } else if (70..=94).contains(&ty) {
                         let new_lang = if tx < 160 { AppLang::En } else { AppLang::Ja };
                         app_lang = new_lang;
                         save_app_lang(app_lang);
-                        settings_toast = String::from("Language updated");
+                        send_p0(NetCmd::SetLang(app_lang));
+                        settings_toast = ui_text(app_lang).toast_lang_changed.to_string();
                     } else if (112..=148).contains(&ty) && (14..=306).contains(&tx) {
                         let n = clear_image_cache();
                         tex_map.clear();
@@ -640,8 +662,12 @@ fn main() {
                             }
                         }
                         last_vp_img_keys.clear();
-                        settings_cache_label = format_cache_size(cache_total_bytes());
-                        settings_toast = format!("已清理 {n} 张缓存图片");
+                        settings_cache_label = String::from("0 KB");
+                        let ui = ui_text(app_lang);
+                        settings_toast = format!(
+                            "{}{}{}",
+                            ui.toast_cache_cleared_prefix, n, ui.toast_cache_cleared_suffix
+                        );
                     } else if (156..=192).contains(&ty) && (14..=306).contains(&tx) {
                         license_scroll_y = 0;
                         mode = AppMode::Licenses;
@@ -657,8 +683,8 @@ fn main() {
                 } else if let Some((tx, ty)) = tap_pos {
                     if ty >= 200 && (100..=220).contains(&tx) {
                         mode = AppMode::Settings;
-                    } else if ty >= 10 && ty < 196 && (12..=308).contains(&tx) {
-                        let idx = ((ty - 10) / 31) as usize;
+                    } else if ty >= 8 && ty < 197 && (12..=308).contains(&tx) {
+                        let idx = ((ty - 8) / 27) as usize;
                         if idx < OPEN_SOURCE_LICENSES.len() {
                             license_selected = idx;
                             license_scroll_y = 0;
@@ -684,7 +710,7 @@ fn main() {
                         mode = AppMode::MainTabs;
                     } else if down.contains(KeyPad::X) {
                         if let Some(ref c) = auth_cookie {
-                            room_toast = String::from("正在发送邀请到游戏内...");
+                            room_toast = ui_text(app_lang).room_toast_inviting.to_string();
                             send_p0(NetCmd::InviteMyself {
                                 cookie: c.clone(),
                                 location: room.location.clone(),
@@ -692,7 +718,7 @@ fn main() {
                         }
                     } else if down.contains(KeyPad::Y) {
                         if let Some(ref c) = auth_cookie {
-                            room_toast = String::from("正在刷新房间人数...");
+                            room_toast = ui_text(app_lang).room_toast_refreshing.to_string();
                             send_p0(NetCmd::FetchInstance {
                                 cookie: c.clone(),
                                 location: room.location.clone(),
@@ -731,7 +757,7 @@ fn main() {
                             } else if (90..=238).contains(&tx) {
                                 // 邀请自己加入
                                 if let Some(ref c) = auth_cookie {
-                                    room_toast = String::from("正在发送邀请到游戏内...");
+                                    room_toast = ui_text(app_lang).room_toast_inviting.to_string();
                                     send_p0(NetCmd::InviteMyself {
                                         cookie: c.clone(),
                                         location: room.location.clone(),
@@ -740,7 +766,7 @@ fn main() {
                             } else if tx >= 242 {
                                 // 刷新
                                 if let Some(ref c) = auth_cookie {
-                                    room_toast = String::from("正在刷新房间人数...");
+                                    room_toast = ui_text(app_lang).room_toast_refreshing.to_string();
                                     send_p0(NetCmd::FetchInstance {
                                         cookie: c.clone(),
                                         location: room.location.clone(),
@@ -895,7 +921,7 @@ fn main() {
                 if down.contains(KeyPad::X) {
                     if let Some(ref c) = auth_cookie {
                         failed_imgs.clear();
-                        status_msg = String::from("正在刷新...");
+                        status_msg = ui_text(app_lang).status_refreshing.to_string();
                         send_p0(NetCmd::RefreshAll(c.clone()));
                     }
                 }
@@ -1099,9 +1125,10 @@ fn main() {
                                         }
                                     }
                                 } else if (ty as f32) >= foot_y && (ty as f32) <= foot_y + 38.0 && tx < 155 {
-                                    // 打开 07 · 设置页面并实时统计缓存大小
+                                    // 0ms 秒开 07 · 设置页面，缓存大小交由后台线程异步统计
                                     settings_toast.clear();
-                                    settings_cache_label = format_cache_size(cache_total_bytes());
+                                    settings_cache_label = ui_text(app_lang).cache_calculating.to_string();
+                                    send_p0(NetCmd::CalcCacheSize);
                                     mode = AppMode::Settings;
                                 } else if (ty as f32) >= foot_y && (ty as f32) <= foot_y + 38.0 && tx >= 165 {
                                     // 退出登录：保留本地多账号列表，同时彻底清空内存状态与后台缓存防止跨账号污染
@@ -1132,7 +1159,7 @@ fn main() {
                                     my_scroll_y = 0;
                                     my_bio_expanded = false;
                                     send_p0(NetCmd::ResetSession);
-                                    saved_accounts = load_saved_accounts();
+                                    saved_accounts = load_saved_accounts(app_lang);
                                     account_selected = 0;
                                     mode = if saved_accounts.is_empty() {
                                         AppMode::QrLogin
@@ -1349,16 +1376,20 @@ fn main() {
         c2d.frame_begin();
         match mode {
             AppMode::AccountSelect => {
-                render_account_select(&c2d, &saved_accounts, account_selected, &tex_map);
+                render_account_select(&c2d, &saved_accounts, account_selected, &tex_map, app_lang);
             }
             AppMode::QrLogin => {
                 c2d.begin_top(theme::BG_BASE);
                 c2d.set_layer(0.4);
-                draw_qr_center(&c2d, qr_code.as_ref(), &status_msg);
+                draw_qr_center(&c2d, qr_code.as_ref(), &status_msg, app_lang);
 
                 c2d.begin_bottom(theme::BG_BASE);
                 c2d.set_layer(0.4);
-                let btns = [(58.0f32, "重新生成二维码"), (118.0f32, "账号密码登录")];
+                let ui = ui_text(app_lang);
+                let btns = [
+                    (58.0f32, ui.qr_regenerate_btn),
+                    (118.0f32, ui.password_login_btn),
+                ];
                 for (idx, (by, label)) in btns.iter().enumerate() {
                     let active = idx == login_selected_btn;
                     c2d.rect(24.0, *by, 272.0, 46.0, if active { theme::BG_SELECTED } else { theme::BG_SURFACE });
@@ -1375,20 +1406,34 @@ fn main() {
                 if !saved_accounts.is_empty() {
                     c2d.rect(114.0, 190.0, 92.0, 28.0, theme::BG_ELEVATED);
                     c2d.rect_outline(114.0, 190.0, 92.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-                    c2d.text(160.0, 196.0, 0.42, theme::TEXT_PRIMARY, true, "‹ 返回");
+                    c2d.text(160.0, 196.0, 0.42, theme::TEXT_PRIMARY, true, ui.btn_back);
                 }
             }
             AppMode::PasswordLogin => {
-                render_password_login(&c2d, &pwd_username, pwd_password.len(), pwd_selected_btn, &status_msg);
+                render_password_login(
+                    &c2d,
+                    &pwd_username,
+                    pwd_password.len(),
+                    pwd_selected_btn,
+                    &status_msg,
+                    app_lang,
+                );
             }
             AppMode::EditStatus => {
-                render_edit_status(&c2d, my_brief.as_ref(), edit_status_val, &edit_status_desc, &tex_map);
+                render_edit_status(
+                    &c2d,
+                    my_brief.as_ref(),
+                    edit_status_val,
+                    &edit_status_desc,
+                    &tex_map,
+                    app_lang,
+                );
             }
             AppMode::Settings => {
                 render_settings(&c2d, app_lang, &settings_cache_label, &settings_toast, &tex_map);
             }
             AppMode::Licenses => {
-                license_max_scroll = render_licenses(&c2d, license_selected, license_scroll_y);
+                license_max_scroll = render_licenses(&c2d, license_selected, license_scroll_y, app_lang);
             }
             AppMode::RoomDetail(ridx) => {
                 if let Some(room) = loc_view.rooms.get(ridx) {
@@ -1404,14 +1449,16 @@ fn main() {
                         my_st,
                         my_in_game,
                         &room_toast,
+                        app_lang,
                     );
                 }
             }
             AppMode::GroupFriends { is_private } => {
+                let ui = ui_text(app_lang);
                 let (title, sub, indices) = if is_private {
-                    ("私人房间", "在私人/邀请制房间中的在线好友", &loc_view.private_friends)
+                    (ui.private_room, ui.private_room_subtitle, &loc_view.private_friends)
                 } else {
-                    ("网页端活跃", "通过网页或手机伴侣端在线的好友", &loc_view.web_friends)
+                    (ui.web_active, ui.web_active_subtitle, &loc_view.web_friends)
                 };
                 render_group_friends(
                     &c2d,
@@ -1424,6 +1471,7 @@ fn main() {
                     detail_selected,
                     my_st,
                     my_in_game,
+                    app_lang,
                 );
             }
             AppMode::FriendDetail { idx: fidx, is_offline, .. } => {
@@ -1446,10 +1494,11 @@ fn main() {
                         })
                         .unwrap_or_default();
                     let w_inst = instances.get(&f.location);
+                    let ui = ui_text(app_lang);
 
                     draw_unified_profile_top(
                         &c2d,
-                        "好友资料",
+                        ui.friend_profile_title,
                         my_st,
                         my_in_game,
                         &format!("usr:{}", f.id),
@@ -1463,6 +1512,7 @@ fn main() {
                         &badge_keys,
                         w_inst,
                         &tex_map,
+                        app_lang,
                     );
 
                     let (t_y, max_s) = render_friend_detail_bottom(
@@ -1471,13 +1521,14 @@ fn main() {
                         friend_profile_failed.contains(f.id.as_str()),
                         friend_bio_expanded,
                         detail_scroll_y,
+                        app_lang,
                     );
                     friend_bio_toggle_y = t_y;
                     detail_max_scroll = max_s;
                 }
             }
             AppMode::MainTabs => match active_tab {
-                0 => render_rooms_tab(&c2d, &friends, &loc_view, &instances, &tex_map, &rooms_scroll, my_st, my_in_game),
+                0 => render_rooms_tab(&c2d, &friends, &loc_view, &instances, &tex_map, &rooms_scroll, my_st, my_in_game, app_lang),
                 1 => {
                     let fav_names = [
                         favorites.group_names[0].as_str(),
@@ -1513,7 +1564,7 @@ fn main() {
                         );
                     }
                 }
-                2 => render_notifications_tab(&c2d, &notifs, notif_selected, my_st, my_in_game),
+                2 => render_notifications_tab(&c2d, &notifs, notif_selected, my_st, my_in_game, app_lang),
                 _ => {
                     let (t_y, l_y, max_s) = render_my_tab(
                         &c2d,
@@ -1524,6 +1575,7 @@ fn main() {
                         link_qr.as_ref().map(|(q, u)| (q, u.as_str())),
                         my_scroll_y,
                         my_bio_expanded,
+                        app_lang,
                     );
                     my_bio_toggle_y = t_y;
                     my_links_y = l_y;

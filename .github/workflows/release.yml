@@ -1,0 +1,101 @@
+name: Build & Release VRCDS
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+
+    steps:
+      - name: Checkout VRCDS repository
+        uses: actions/checkout@v4
+
+      - name: Install 3DS portlibs & host utilities
+        run: |
+          dkp-pacman -Syu --noconfirm 3ds-curl 3ds-mbedtls 3ds-zlib
+          apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 unzip git
+
+      - name: Install Rust nightly & cargo-3ds
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain nightly --component rust-src
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          $HOME/.cargo/bin/cargo install cargo-3ds --locked
+
+      - name: Run host PC tests
+        run: cargo test
+
+      - name: Cross-compile 3DS Release (.elf / .3dsx)
+        run: cargo 3ds build -p vrcds-app --release
+
+      - name: Fetch private banner audio (with silent fallback for forks)
+        env:
+          PRIVATE_ASSETS_TOKEN: ${{ secrets.PRIVATE_ASSETS_TOKEN }}
+        run: |
+          if [ -n "$PRIVATE_ASSETS_TOKEN" ]; then
+            echo "Fetching licensed banner audio from private assets repo..."
+            git clone --depth 1 "https://x-access-token:${PRIVATE_ASSETS_TOKEN}@github.com/mdogwoop/vrcds-private-assets.git" /tmp/private-assets
+            cp /tmp/private-assets/vrcds_banner.wav assets/vrcds_banner.wav
+            rm -rf /tmp/private-assets
+          else
+            echo "PRIVATE_ASSETS_TOKEN not set; generating 0.2s silent fallback WAV..."
+            python3 -c "
+import wave
+with wave.open('assets/vrcds_banner.wav', 'wb') as wf:
+    wf.setnchannels(2)
+    wf.setsampwidth(2)
+    wf.setframerate(22050)
+    wf.writeframes(b'\x00' * (22050 // 5 * 4))
+"
+          fi
+
+      - name: Download bannertool & makerom (Linux)
+        run: |
+          mkdir -p /tmp/3ds-tools
+          curl -sSL https://github.com/Steveice10/bannertool/releases/download/1.2.0/bannertool.zip -o /tmp/3ds-tools/bannertool.zip
+          unzip -o /tmp/3ds-tools/bannertool.zip -d /tmp/3ds-tools/bannertool
+          chmod +x /tmp/3ds-tools/bannertool/linux-x86_64/bannertool
+          curl -sSL https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip -o /tmp/3ds-tools/makerom.zip
+          unzip -o /tmp/3ds-tools/makerom.zip -d /tmp/3ds-tools/makerom
+          chmod +x /tmp/3ds-tools/makerom/makerom
+
+      - name: Package VRCDS.cia & VRCDS.3dsx
+        run: |
+          /tmp/3ds-tools/bannertool/linux-x86_64/bannertool makebanner \
+            -ci assets/vrcds_banner.cgfx \
+            -a assets/vrcds_banner.wav \
+            -o assets/vrcds.bnr
+          /tmp/3ds-tools/makerom/makerom -f cia \
+            -o VRCDS.cia \
+            -DAPP_ENCRYPTED=false \
+            -rsf assets/vrcds.rsf \
+            -target t -exefslogo \
+            -elf target/armv6k-nintendo-3ds/release/vrcds-app.elf \
+            -icon assets/vrcds.icn \
+            -banner assets/vrcds.bnr
+          cp target/armv6k-nintendo-3ds/release/vrcds-app.3dsx VRCDS.3dsx
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VRCDS-3DS-Release
+          path: |
+            VRCDS.cia
+            VRCDS.3dsx
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            VRCDS.cia
+            VRCDS.3dsx
+          generate_release_notes: true

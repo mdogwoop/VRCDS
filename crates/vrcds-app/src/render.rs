@@ -21,6 +21,7 @@ use vrcds_store::scroll::{DualScreenScroll, BOTTOM_LIST_VIEWPORT_H, SCREEN_HEIGH
 use vrcds_ui_c2d::{rgba, theme, C2dRenderer};
 
 use crate::licenses::OPEN_SOURCE_LICENSES;
+use crate::i18n::{ui_text, UiText};
 use crate::net::{AppLang, SavedAccount};
 
 pub const FRIEND_ITEM_H: i32 = 38;
@@ -128,16 +129,18 @@ pub fn draw_top_bar(c2d: &C2dRenderer, title: &str, my_status: UserStatus, my_in
     c2d.text(68.0, 4.0, 0.42, theme::TEXT_SECONDARY, false, title);
 }
 
-pub fn draw_bottom_nav(c2d: &C2dRenderer, active_tab: usize) {
-    draw_bottom_nav_lang(c2d, active_tab, AppLang::ZhCn);
-}
-
 pub fn draw_bottom_nav_lang(c2d: &C2dRenderer, active_tab: usize, lang: AppLang) {
+    let ui = ui_text(lang);
     c2d.set_layer(0.85);
     let nav_y = BOTTOM_LIST_VIEWPORT_H as f32;
     c2d.rect(0.0, nav_y, 320.0, (SCREEN_HEIGHT - BOTTOM_LIST_VIEWPORT_H) as f32, theme::BG_SURFACE);
     c2d.rect(0.0, nav_y, 320.0, 1.0, theme::BORDER_SUBTLE);
-    let tabs = lang.tab_labels();
+    let tabs = [
+        ui.nav_playing,
+        ui.nav_friends,
+        ui.nav_notifications,
+        ui.nav_me,
+    ];
     for (idx, lbl) in tabs.iter().enumerate() {
         let tx = 8.0 + (idx as f32) * 77.0;
         let active = idx == active_tab;
@@ -156,7 +159,8 @@ pub fn draw_bottom_nav_lang(c2d: &C2dRenderer, active_tab: usize, lang: AppLang)
     }
 }
 
-pub fn draw_qr_center(c2d: &C2dRenderer, qr: Option<&QrCode>, caption: &str) {
+pub fn draw_qr_center(c2d: &C2dRenderer, qr: Option<&QrCode>, caption: &str, lang: AppLang) {
+    let ui = ui_text(lang);
     let qr_box: f32 = 152.0;
     let qr_x: f32 = (400.0 - qr_box) / 2.0;
     let qr_y: f32 = 24.0;
@@ -177,7 +181,7 @@ pub fn draw_qr_center(c2d: &C2dRenderer, qr: Option<&QrCode>, caption: &str) {
             }
         }
     } else {
-        c2d.text(200.0, 92.0, 0.45, theme::QR_DARK, true, "加载中...");
+        c2d.text(200.0, 92.0, 0.45, theme::QR_DARK, true, ui.loading);
     }
 
     c2d.text(200.0, 192.0, 0.43, theme::TEXT_SECONDARY, true, caption);
@@ -189,23 +193,32 @@ pub fn render_account_select(
     accounts: &[SavedAccount],
     selected_idx: usize,
     tex_map: &HashMap<String, u32>,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
     c2d.text(200.0, 34.0, 0.46, theme::ACCENT_CYAN, true, "VRCDS");
     let sel_name = accounts
         .get(selected_idx)
         .map(|a| a.display_name.as_str())
-        .unwrap_or("VRChat 账号");
+        .unwrap_or(ui.vrchat_account_fallback);
     let av_key = format!("acc:{sel_name}");
     draw_avatar_circle(c2d, tex_map, &av_key, 200.0, 108.0, 34.0);
     c2d.text(200.0, 154.0, 0.56, theme::TEXT_PRIMARY, true, sel_name);
-    c2d.text(200.0, 182.0, 0.40, theme::TEXT_SECONDARY, true, "选择账号登录 VRChat");
+    c2d.text(200.0, 182.0, 0.40, theme::TEXT_SECONDARY, true, ui.account_select_subtitle);
 
     c2d.begin_bottom(theme::BG_BASE);
     c2d.set_layer(0.4);
     c2d.rect(0.0, 0.0, 320.0, 28.0, theme::BG_SURFACE);
-    c2d.text(12.0, 6.0, 0.44, theme::TEXT_PRIMARY, false, &format!("已保存账号 ({})", accounts.len()));
+    c2d.text(
+        12.0,
+        6.0,
+        0.44,
+        theme::TEXT_PRIMARY,
+        false,
+        &format!("{} ({})", ui.saved_accounts_title, accounts.len()),
+    );
 
     for (idx, acc) in accounts.iter().take(3).enumerate() {
         let y = 38.0 + (idx as f32) * 48.0;
@@ -222,7 +235,14 @@ pub fn render_account_select(
         let ak = format!("acc:{}", acc.display_name);
         draw_avatar_circle(c2d, tex_map, &ak, 34.0, y + 21.0, 14.0);
         c2d.text(56.0, y + 7.0, 0.46, theme::TEXT_PRIMARY, false, &truncate_chars(&acc.display_name, 16));
-        c2d.text(56.0, y + 24.0, 0.34, theme::TEXT_SECONDARY, false, &format!("账号 {}", idx + 1));
+        c2d.text(
+            56.0,
+            y + 24.0,
+            0.34,
+            theme::TEXT_SECONDARY,
+            false,
+            &format!("{} {}", ui.account_item_prefix, idx + 1),
+        );
     }
 
     // 底部胶囊「+ 添加新账号」按钮 (y=196..226)
@@ -236,14 +256,16 @@ pub fn render_account_select(
         if add_sel { 1.5 } else { 1.0 },
         if add_sel { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE },
     );
-    c2d.text(160.0, 202.0, 0.42, if add_sel { theme::ACCENT_CYAN } else { theme::TEXT_PRIMARY }, true, "+ 添加新账号");
+    c2d.text(160.0, 202.0, 0.42, if add_sel { theme::ACCENT_CYAN } else { theme::TEXT_PRIMARY }, true, ui.add_account_btn);
 }
 
 fn draw_slim_world_card(
     c2d: &C2dRenderer,
     inst: &InstanceSummary,
     tex_map: &HashMap<String, u32>,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     let x = 14.0;
     let y = 104.0;
     c2d.rect(x, y, 372.0, 44.0, theme::BG_SURFACE);
@@ -263,15 +285,16 @@ fn draw_slim_world_card(
     draw_flag(c2d, x + 346.0, y + 9.0, inst.region);
 
     let room_owner = if !inst.room_display_name.is_empty() {
-        format_room_owner_label(&inst.room_display_name, 14)
+        format_room_owner_label(&inst.room_display_name, 14, ui)
     } else {
-        "公开房间".to_string()
+        ui.public_room.to_string()
     };
     let line2 = format!(
-        "{} · {}/{} 人 · {}",
-        inst.access_type.display_label(),
+        "{} · {}/{} {} · {}",
+        ui.access_label(inst.access_type),
         inst.n_users,
         inst.capacity,
+        ui.unit_people,
         room_owner
     );
     c2d.text(x + 62.0, y + 24.0, 0.36, theme::TEXT_SECONDARY, false, &line2);
@@ -293,7 +316,9 @@ pub fn draw_unified_profile_top(
     badge_keys: &[String],
     world_inst: Option<&InstanceSummary>,
     tex_map: &HashMap<String, u32>,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
 
@@ -311,16 +336,21 @@ pub fn draw_unified_profile_top(
     }
 
     draw_status_dot(c2d, 78.0, 62.0, 3.2, status, in_game);
+    let st_label = ui.status_label(status);
     let st_str = if status_desc.is_empty() {
-        status.display_label().to_string()
+        st_label.to_string()
     } else {
-        format!("{} · {}", status.display_label(), truncate_chars(status_desc, 22))
+        format!("{} · {}", st_label, truncate_chars(status_desc, 22))
     };
     c2d.text(86.0, 55.0, 0.39, status_color(status), false, &st_str);
 
     let mut lx = 74.0;
     for lg in languages.iter().take(4) {
-        let w = (lg.chars().count() as f32) * 8.5 + 14.0;
+        let text_w: f32 = lg
+            .chars()
+            .map(|c| if c.is_ascii() { 5.2 } else { 9.5 })
+            .sum();
+        let w = text_w + 12.0;
         c2d.rect(lx, 74.0, w, 15.0, theme::BG_ELEVATED);
         c2d.rect_outline(lx, 74.0, w, 15.0, 1.0, theme::BORDER_SUBTLE);
         c2d.text(lx + w / 2.0, 76.0, 0.34, theme::TEXT_PRIMARY, true, lg);
@@ -329,7 +359,7 @@ pub fn draw_unified_profile_top(
 
     if in_game {
         if let Some(inst) = world_inst {
-            draw_slim_world_card(c2d, inst, tex_map);
+            draw_slim_world_card(c2d, inst, tex_map, lang);
         }
     }
 
@@ -340,7 +370,7 @@ pub fn draw_unified_profile_top(
             c2d.draw_tex(slot, bx, 176.0, 24.0, 24.0);
         } else {
             c2d.circle(bx + 12.0, 188.0, 10.0, theme::BG_ELEVATED);
-            c2d.text(bx + 12.0, 182.0, 0.36, rgba(0xF5, 0x9E, 0x0B, 0xFF), true, "★");
+            c2d.text(bx + 12.0, 182.0, 0.36, rgba(0xF5, 0x9E, 0x0B, 0xFF), true, "*");
         }
     }
 
@@ -356,7 +386,9 @@ pub fn render_rooms_tab(
     scroll: &DualScreenScroll,
     my_status: UserStatus,
     my_in_game: bool,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     let draw_room_list = |is_top: bool| {
         c2d.set_layer(0.4);
         let mut cursor_y = 8;
@@ -382,7 +414,7 @@ pub fn render_rooms_tab(
 
                 let title = inst
                     .map(|i| truncate_chars(&i.world_name, 16))
-                    .unwrap_or(Cow::Borrowed("加载世界信息..."));
+                    .unwrap_or(Cow::Borrowed(ui.loading_world_info));
                 c2d.text((r.x + 70) as f32, (r.y + 5) as f32, 0.42, theme::TEXT_PRIMARY, false, &title);
 
                 draw_flag(c2d, (r.x + 70) as f32, (r.y + 23) as f32, room.region);
@@ -394,9 +426,13 @@ pub fn render_rooms_tab(
                             .first()
                             .and_then(|&idx| friends.get(idx as usize))
                             .map(|f| f.display_name.as_str())
-                            .unwrap_or("好友")
+                            .unwrap_or(ui.friend_fallback)
                     });
-                let sub = format!("{} · {}", room.access.display_label(), format_room_owner_label(owner_text, 13));
+                let sub = format!(
+                    "{} · {}",
+                    ui.access_label(room.access),
+                    format_room_owner_label(owner_text, 13, ui)
+                );
                 c2d.text((r.x + 89) as f32, (r.y + 21) as f32, 0.34, theme::TEXT_SECONDARY, false, &sub);
 
                 // 重叠圆形好友头像
@@ -417,8 +453,18 @@ pub fn render_rooms_tab(
         }
 
         let other_rows = [
-            ("其他在线玩家 · 私人房间", format!("{} 人", loc_view.private_friends.len()), UserStatus::AskMe, true),
-            ("其他在线玩家 · 网页端活跃", format!("{} 人", loc_view.web_friends.len()), UserStatus::Active, false),
+            (
+                ui.other_private_rooms,
+                format!("{} {}", loc_view.private_friends.len(), ui.unit_people),
+                UserStatus::AskMe,
+                true,
+            ),
+            (
+                ui.other_web_active,
+                format!("{} {}", loc_view.web_friends.len(), ui.unit_people),
+                UserStatus::Active,
+                false,
+            ),
         ];
         for (lbl, cnt, st, in_game) in other_rows {
             let rect_opt = if is_top {
@@ -439,11 +485,11 @@ pub fn render_rooms_tab(
 
     c2d.begin_top(theme::BG_BASE);
     draw_room_list(true);
-    draw_top_bar(c2d, "好友世界列表", my_status, my_in_game);
+    draw_top_bar(c2d, ui.rooms_title, my_status, my_in_game);
 
     c2d.begin_bottom(theme::BG_BASE);
     draw_room_list(false);
-    draw_bottom_nav(c2d, 0);
+    draw_bottom_nav_lang(c2d, 0, lang);
 }
 
 pub fn render_friends_tab(
@@ -459,6 +505,7 @@ pub fn render_friends_tab(
     fav_group_names: &[&str; 3],
     lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     let draw_list = |is_top: bool| {
         c2d.set_layer(0.4);
         for (i, f) in friends.iter().enumerate() {
@@ -476,17 +523,17 @@ pub fn render_friends_tab(
                 c2d.text((r.x + 38) as f32, (r.y + 5) as f32, 0.44, theme::TEXT_PRIMARY, false, &truncate_chars(&f.display_name, 18));
 
                 let sub = if f.status == UserStatus::Offline {
-                    Cow::Borrowed("离线")
+                    Cow::Borrowed(ui.status_offline)
                 } else if !f.is_in_game {
-                    Cow::Borrowed("网页端活跃")
+                    Cow::Borrowed(ui.web_active)
                 } else if f.location == "private" {
-                    Cow::Borrowed("私人房间")
+                    Cow::Borrowed(ui.private_room)
                 } else if let Some(inst) = instances.get(&f.location) {
                     truncate_chars(&inst.world_name, 20)
                 } else if !f.status_description.is_empty() {
                     truncate_chars(&f.status_description, 20)
                 } else {
-                    Cow::Borrowed(f.status.display_label())
+                    Cow::Borrowed(ui.status_label(f.status))
                 };
                 c2d.text((r.x + 38) as f32, (r.y + 21) as f32, 0.35, theme::TEXT_SECONDARY, false, &sub);
             }
@@ -499,11 +546,11 @@ pub fn render_friends_tab(
         status_hint.to_string()
     } else {
         match active_cat {
-            0 => format!("{} 人在线", friends.len()),
-            1 => format!("离线好友 · {} 人", friends.len()),
-            2 => format!("{} · {} 人", fav_group_names[0], friends.len()),
-            3 => format!("{} · {} 人", fav_group_names[1], friends.len()),
-            _ => format!("{} · {} 人", fav_group_names[2], friends.len()),
+            0 => format!("{}{}", friends.len(), ui.online_count_suffix),
+            1 => format!("{}{} {}", ui.offline_friends_prefix, friends.len(), ui.unit_people),
+            2 => format!("{} · {} {}", fav_group_names[0], friends.len(), ui.unit_people),
+            3 => format!("{} · {} {}", fav_group_names[1], friends.len(), ui.unit_people),
+            _ => format!("{} · {} {}", fav_group_names[2], friends.len(), ui.unit_people),
         }
     };
     draw_top_bar(c2d, &title, my_status, my_in_game);
@@ -513,9 +560,9 @@ pub fn render_friends_tab(
     if friends.is_empty() {
         c2d.set_layer(0.5);
         let empty_msg = if active_cat == 1 {
-            "正在加载离线好友..."
+            ui.loading_offline_friends
         } else {
-            "该分组暂无好友"
+            ui.empty_group_friends
         };
         c2d.text(160.0, 108.0, 0.42, theme::TEXT_SECONDARY, true, empty_msg);
     }
@@ -525,8 +572,8 @@ pub fn render_friends_tab(
     c2d.rect(0.0, 0.0, 320.0, 28.0, theme::BG_BASE);
     c2d.rect(0.0, 27.0, 320.0, 1.0, theme::BORDER_SUBTLE);
     let cats: [Cow<'_, str>; 5] = [
-        Cow::Borrowed("在线"),
-        Cow::Borrowed("离线"),
+        Cow::Borrowed(ui.online_cat),
+        Cow::Borrowed(ui.offline_cat),
         truncate_chars(fav_group_names[0], 6),
         truncate_chars(fav_group_names[1], 6),
         truncate_chars(fav_group_names[2], 6),
@@ -562,25 +609,33 @@ pub fn render_notifications_tab(
     selected_idx: usize,
     my_status: UserStatus,
     my_in_game: bool,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
     if let Some(n) = notifs.get(selected_idx) {
         c2d.rect(14.0, 34.0, 372.0, 174.0, theme::BG_SURFACE);
         c2d.rect_outline(14.0, 34.0, 372.0, 174.0, 1.0, theme::BORDER_FOCUS);
         c2d.text(26.0, 44.0, 0.50, theme::TEXT_PRIMARY, false, &truncate_chars(&n.title, 20));
-        c2d.text(26.0, 68.0, 0.40, theme::ACCENT_CYAN, false, n.kind.display_label());
+        c2d.text(26.0, 68.0, 0.40, theme::ACCENT_CYAN, false, ui.notification_kind_label(n.kind));
         let msg = if n.message.is_empty() {
-            "（无附言）".to_string()
+            ui.no_message_label.to_string()
         } else {
             truncate_chars(&n.message.replace('\n', " "), 48).into_owned()
         };
         c2d.text(26.0, 96.0, 0.40, theme::TEXT_SECONDARY, false, &msg);
-        c2d.text(26.0, 182.0, 0.36, theme::TEXT_SECONDARY, false, "点击下屏右侧图标：绿勾同意 / 红叉拒绝 / 灰框删除");
+        c2d.text(26.0, 182.0, 0.36, theme::TEXT_SECONDARY, false, ui.notification_hint);
     } else {
-        c2d.text(200.0, 110.0, 0.48, theme::TEXT_SECONDARY, true, "暂无未读通知");
+        c2d.text(200.0, 110.0, 0.48, theme::TEXT_SECONDARY, true, ui.no_notifications);
     }
-    draw_top_bar(c2d, &format!("通知中心 · {} 条", notifs.len()), my_status, my_in_game);
+    let title = format!(
+        "{}{}{}",
+        ui.notifications_title_prefix,
+        notifs.len(),
+        ui.notifications_title_suffix
+    );
+    draw_top_bar(c2d, &title, my_status, my_in_game);
 
     c2d.begin_bottom(theme::BG_BASE);
     c2d.set_layer(0.4);
@@ -597,30 +652,30 @@ pub fn render_notifications_tab(
             if sel { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE },
         );
         c2d.text(16.0, y + 6.0, 0.42, theme::TEXT_PRIMARY, false, &truncate_chars(&n.title, 12));
-        c2d.text(16.0, y + 24.0, 0.34, theme::TEXT_SECONDARY, false, n.kind.display_label());
+        c2d.text(16.0, y + 24.0, 0.34, theme::TEXT_SECONDARY, false, ui.notification_kind_label(n.kind));
 
         let (can_ok, can_no, can_del) = n.kind.supported_actions();
         if can_ok {
             c2d.rect(230.0, y + 11.0, 22.0, 22.0, rgba(0x14, 0x3D, 0x28, 0xFF));
             c2d.rect_outline(230.0, y + 11.0, 22.0, 22.0, 1.0, rgba(0x51, 0xE5, 0x7E, 0xFF));
-            c2d.text(241.0, y + 14.0, 0.42, rgba(0x51, 0xE5, 0x7E, 0xFF), true, "✓");
+            c2d.text(241.0, y + 14.0, 0.36, rgba(0x51, 0xE5, 0x7E, 0xFF), true, ui.notif_action_ok);
         }
         if can_no {
             c2d.rect(256.0, y + 11.0, 22.0, 22.0, rgba(0x42, 0x17, 0x1B, 0xFF));
             c2d.rect_outline(256.0, y + 11.0, 22.0, 22.0, 1.0, rgba(0xEF, 0x44, 0x44, 0xFF));
-            c2d.text(267.0, y + 14.0, 0.42, rgba(0xEF, 0x44, 0x44, 0xFF), true, "✕");
+            c2d.text(267.0, y + 14.0, 0.42, rgba(0xEF, 0x44, 0x44, 0xFF), true, ui.notif_action_no);
         }
         if can_del {
             c2d.rect(282.0, y + 11.0, 22.0, 22.0, theme::BG_ELEVATED);
             c2d.rect_outline(282.0, y + 11.0, 22.0, 22.0, 1.0, theme::BORDER_SUBTLE);
-            c2d.text(293.0, y + 14.0, 0.40, theme::TEXT_SECONDARY, true, "删");
+            c2d.text(293.0, y + 14.0, 0.36, theme::TEXT_SECONDARY, true, ui.notif_action_del);
         }
     }
-    draw_bottom_nav(c2d, 2);
+    draw_bottom_nav_lang(c2d, 2, lang);
 }
 
 /// 将个人简介按宽度折成多行（兼顾换行符与长段落自动换行）
-pub fn wrap_bio_lines(bio: &str, max_chars: usize) -> Vec<String> {
+pub fn wrap_bio_lines(bio: &str, max_chars: usize, empty_text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for raw_line in bio.lines() {
         let trimmed = raw_line.trim();
@@ -644,7 +699,7 @@ pub fn wrap_bio_lines(bio: &str, max_chars: usize) -> Vec<String> {
         }
     }
     if lines.is_empty() {
-        lines.push(String::from("暂无个人简介"));
+        lines.push(empty_text.to_string());
     }
     lines
 }
@@ -661,7 +716,9 @@ pub fn render_room_detail(
     my_status: UserStatus,
     my_in_game: bool,
     toast_msg: &str,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     // 1) 上屏：左侧严格 4:3 世界封面 (128x96，绝不拉伸) + 右侧世界名/国旗/支持平台/房主
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
@@ -682,7 +739,7 @@ pub fn render_room_detail(
     // 右侧世界名称 + 国旗 + 支持平台图标 + 房主
     let world_title = inst
         .map(|i| truncate_chars(&i.world_name, 13))
-        .unwrap_or(Cow::Borrowed("正在加载世界信息..."));
+        .unwrap_or(Cow::Borrowed(ui.loading_world_info));
     c2d.text(158.0, 40.0, 0.52, theme::TEXT_PRIMARY, false, &world_title);
 
     // 第二行：国旗 + 世界支持的平台图标（Windows / Android / iOS）
@@ -712,17 +769,17 @@ pub fn render_room_detail(
                 .first()
                 .and_then(|&idx| friends.get(idx as usize))
                 .map(|f| f.display_name.as_str())
-                .unwrap_or("好友")
+                .unwrap_or(ui.friend_fallback)
         });
-    c2d.text(158.0, 90.0, 0.38, theme::ACCENT_CYAN, false, room.access.display_label());
-    c2d.text(158.0, 108.0, 0.38, theme::TEXT_SECONDARY, false, &format_room_owner_label(owner_name, 14));
+    c2d.text(158.0, 90.0, 0.38, theme::ACCENT_CYAN, false, ui.access_label(room.access));
+    c2d.text(158.0, 108.0, 0.38, theme::TEXT_SECONDARY, false, &format_room_owner_label(owner_name, 14, ui));
 
     // 在线人数胶囊卡（不区分分端人数）
     c2d.rect(14.0, 148.0, 372.0, 34.0, theme::BG_SURFACE);
     c2d.rect_outline(14.0, 148.0, 372.0, 34.0, 1.0, theme::BORDER_SUBTLE);
     let pop = inst
-        .map(|i| format!("在线人数  {} / {}", i.n_users, i.capacity))
-        .unwrap_or_else(|| "在线人数  加载中...".to_string());
+        .map(|i| format!("{}{} / {}", ui.online_pop_prefix, i.n_users, i.capacity))
+        .unwrap_or_else(|| ui.online_pop_loading.to_string());
     c2d.text(26.0, 157.0, 0.46, theme::TEXT_PRIMARY, false, &pop);
     c2d.text(
         244.0,
@@ -730,7 +787,12 @@ pub fn render_room_detail(
         0.42,
         theme::ACCENT_CYAN,
         false,
-        &format!("房内好友 {} 人", room.friend_indices.len()),
+        &format!(
+            "{}{}{}",
+            ui.in_room_friends_prefix,
+            room.friend_indices.len(),
+            ui.in_room_friends_suffix
+        ),
     );
 
     if !toast_msg.is_empty() {
@@ -738,11 +800,11 @@ pub fn render_room_detail(
         c2d.rect_outline(14.0, 194.0, 372.0, 28.0, 1.0, theme::BORDER_FOCUS);
         c2d.text(200.0, 200.0, 0.42, theme::ACCENT_CYAN, true, toast_msg);
     } else {
-        c2d.text(14.0, 198.0, 0.36, theme::TEXT_SECONDARY, false, "下屏可滑动查看房内好友并点击进入资料页");
-        c2d.text(14.0, 214.0, 0.36, theme::TEXT_SECONDARY, false, "底部固定栏可直接点击「返回 / 邀请自己加入 / 刷新」");
+        c2d.text(14.0, 198.0, 0.36, theme::TEXT_SECONDARY, false, ui.room_detail_hint1);
+        c2d.text(14.0, 214.0, 0.36, theme::TEXT_SECONDARY, false, ui.room_detail_hint2);
     }
 
-    draw_top_bar(c2d, "房间详情", my_status, my_in_game);
+    draw_top_bar(c2d, ui.room_detail_title, my_status, my_in_game);
 
     // 2) 下屏：顶部标题 + 可滚动房内好友列表 + 底部固定操作栏
     c2d.begin_bottom(theme::BG_BASE);
@@ -769,17 +831,24 @@ pub fn render_room_detail(
         let line2 = if !f.status_description.is_empty() {
             truncate_chars(&f.status_description, 22)
         } else {
-            Cow::Borrowed(f.status.display_label())
+            Cow::Borrowed(ui.status_label(f.status))
         };
         c2d.text(50.0, y + 23.0, 0.34, theme::TEXT_SECONDARY, false, &line2);
-        c2d.text(298.0, y + 12.0, 0.46, theme::TEXT_SECONDARY, true, "›");
+        c2d.text(298.0, y + 12.0, 0.46, theme::TEXT_SECONDARY, true, ">");
     }
 
     // 顶栏硬遮罩
     c2d.set_layer(0.85);
     c2d.rect(0.0, 0.0, 320.0, 26.0, theme::BG_SURFACE);
     c2d.rect(0.0, 25.0, 320.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(10.0, 5.0, 0.42, theme::TEXT_PRIMARY, false, &format!("房内好友 ({})", room.friend_indices.len()));
+    c2d.text(
+        10.0,
+        5.0,
+        0.42,
+        theme::TEXT_PRIMARY,
+        false,
+        &format!("{} ({})", ui.in_room_friends_header, room.friend_indices.len()),
+    );
 
     // 底部固定操作栏 (y=200..240)
     c2d.rect(0.0, 200.0, 320.0, 40.0, theme::BG_SURFACE);
@@ -788,17 +857,17 @@ pub fn render_room_detail(
     // 按钮 1：‹ 返回 (x=8..84, y=206..234)
     c2d.rect(8.0, 206.0, 76.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(8.0, 206.0, 76.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(46.0, 212.0, 0.40, theme::TEXT_PRIMARY, true, "‹ 返回");
+    c2d.text(46.0, 212.0, 0.40, theme::TEXT_PRIMARY, true, ui.btn_back);
 
     // 按钮 2：邀请自己加入 (x=92..236, y=206..234)
     c2d.rect(92.0, 206.0, 144.0, 28.0, theme::BG_SELECTED);
     c2d.rect_outline(92.0, 206.0, 144.0, 28.0, 1.2, theme::BORDER_FOCUS);
-    c2d.text(164.0, 212.0, 0.42, theme::ACCENT_CYAN, true, "邀请自己加入");
+    c2d.text(164.0, 212.0, 0.42, theme::ACCENT_CYAN, true, ui.invite_self_btn);
 
     // 按钮 3：刷新 (x=244..312, y=206..234)
     c2d.rect(244.0, 206.0, 68.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(244.0, 206.0, 68.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(278.0, 212.0, 0.40, theme::TEXT_PRIMARY, true, "刷新");
+    c2d.text(278.0, 212.0, 0.40, theme::TEXT_PRIMARY, true, ui.btn_refresh);
 }
 
 /// 渲染「其他在线玩家 · 私人房间 / 网页端活跃」子列表页（复用 02b 固定底栏结构，点好友进 03b 详情）
@@ -813,15 +882,24 @@ pub fn render_group_friends(
     selected_idx: usize,
     my_status: UserStatus,
     my_in_game: bool,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
     c2d.rect(14.0, 42.0, 372.0, 86.0, theme::BG_SURFACE);
     c2d.rect_outline(14.0, 42.0, 372.0, 86.0, 1.0, theme::BORDER_SUBTLE);
     c2d.text(28.0, 56.0, 0.56, theme::TEXT_PRIMARY, false, title);
-    c2d.text(28.0, 86.0, 0.42, theme::ACCENT_CYAN, false, &format!("当前 {} 位好友在线", indices.len()));
+    c2d.text(
+        28.0,
+        86.0,
+        0.42,
+        theme::ACCENT_CYAN,
+        false,
+        &format!("{}{}{}", ui.group_online_prefix, indices.len(), ui.group_online_suffix),
+    );
     c2d.text(28.0, 108.0, 0.36, theme::TEXT_SECONDARY, false, subtitle);
-    c2d.text(14.0, 152.0, 0.38, theme::TEXT_SECONDARY, false, "在下屏滑动选择任意好友，点击查看完整主页资料");
+    c2d.text(14.0, 152.0, 0.38, theme::TEXT_SECONDARY, false, ui.group_friends_hint);
     draw_top_bar(c2d, title, my_status, my_in_game);
 
     c2d.begin_bottom(theme::BG_BASE);
@@ -848,10 +926,10 @@ pub fn render_group_friends(
         let line2 = if !f.status_description.is_empty() {
             truncate_chars(&f.status_description, 22)
         } else {
-            Cow::Borrowed(f.status.display_label())
+            Cow::Borrowed(ui.status_label(f.status))
         };
         c2d.text(50.0, y + 23.0, 0.34, theme::TEXT_SECONDARY, false, &line2);
-        c2d.text(298.0, y + 12.0, 0.46, theme::TEXT_SECONDARY, true, "›");
+        c2d.text(298.0, y + 12.0, 0.46, theme::TEXT_SECONDARY, true, ">");
     }
 
     c2d.set_layer(0.85);
@@ -864,7 +942,7 @@ pub fn render_group_friends(
     c2d.rect(0.0, 200.0, 320.0, 1.0, theme::BORDER_SUBTLE);
     c2d.rect(96.0, 206.0, 128.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(96.0, 206.0, 128.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(160.0, 212.0, 0.42, theme::TEXT_PRIMARY, true, "‹ 返回在玩列表");
+    c2d.text(160.0, 212.0, 0.42, theme::TEXT_PRIMARY, true, ui.back_to_playing_btn);
 }
 
 /// 渲染 03b · 好友详情下屏（含简介超 4 行折叠/展开 + 底部固定返回按钮）
@@ -874,25 +952,27 @@ pub fn render_friend_detail_bottom(
     load_failed: bool,
     bio_expanded: bool,
     scroll_y: i32,
+    lang: AppLang,
 ) -> (Option<f32>, i32) {
+    let ui = ui_text(lang);
     c2d.begin_bottom(theme::BG_BASE);
     c2d.set_layer(0.4);
     let base_y = 8.0 - (scroll_y as f32);
 
     let bio_raw = match prof {
         Some(p) if !p.bio.trim().is_empty() => p.bio.as_str(),
-        Some(_) => "暂无个人简介",
-        None if load_failed => "加载失败，请返回后重新进入重试",
-        None => "正在加载好友简介...",
+        Some(_) => ui.no_bio,
+        None if load_failed => ui.bio_load_failed,
+        None => ui.loading_friend_bio,
     };
-    let lines = wrap_bio_lines(bio_raw, 17);
+    let lines = wrap_bio_lines(bio_raw, 25, ui.no_bio);
     let has_more = lines.len() > 4;
     let shown_count = if bio_expanded { lines.len().min(16) } else { lines.len().min(4) };
     let card_h = 34.0 + (shown_count as f32) * 16.0 + if has_more { 30.0 } else { 12.0 };
 
     c2d.rect(9.0, base_y, 302.0, card_h, theme::BG_SURFACE);
     c2d.rect_outline(9.0, base_y, 302.0, card_h, 1.0, if bio_expanded { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE });
-    c2d.text(18.0, base_y + 8.0, 0.44, theme::TEXT_PRIMARY, false, "个人简介");
+    c2d.text(18.0, base_y + 8.0, 0.44, theme::TEXT_PRIMARY, false, ui.bio_section_title);
 
     for (li, line) in lines.iter().take(shown_count).enumerate() {
         c2d.text(18.0, base_y + 28.0 + (li as f32) * 16.0, 0.37, theme::TEXT_SECONDARY, false, line);
@@ -907,7 +987,7 @@ pub fn render_friend_detail_bottom(
             0.34,
             theme::TEXT_SECONDARY,
             false,
-            &format!("共 {} 行", lines.len()),
+            &format!("{}{}{}", ui.lines_total_prefix, lines.len(), ui.lines_total_suffix),
         );
         c2d.rect(222.0, by, 80.0, 22.0, if bio_expanded { theme::BG_SELECTED } else { theme::BG_ELEVATED });
         c2d.rect_outline(222.0, by, 80.0, 22.0, 1.0, theme::BORDER_FOCUS);
@@ -917,7 +997,7 @@ pub fn render_friend_detail_bottom(
             0.36,
             theme::ACCENT_CYAN,
             true,
-            if bio_expanded { "收起" } else { "展开全部" },
+            if bio_expanded { ui.collapse_btn } else { ui.expand_btn },
         );
         toggle_btn_y = Some(by);
     }
@@ -928,7 +1008,7 @@ pub fn render_friend_detail_bottom(
     c2d.rect(0.0, 200.0, 320.0, 1.0, theme::BORDER_SUBTLE);
     c2d.rect(96.0, 206.0, 128.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(96.0, 206.0, 128.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(160.0, 212.0, 0.42, theme::TEXT_PRIMARY, true, "‹ 返回");
+    c2d.text(160.0, 212.0, 0.42, theme::TEXT_PRIMARY, true, ui.btn_back);
 
     let max_scroll = ((card_h as i32) + 24 - 200).max(0);
     (toggle_btn_y, max_scroll)
@@ -943,13 +1023,15 @@ pub fn render_my_tab(
     link_qr: Option<(&QrCode, &str)>,
     my_scroll_y: i32,
     bio_expanded: bool,
+    lang: AppLang,
 ) -> (Option<f32>, f32, i32) {
+    let ui = ui_text(lang);
     let my_status = brief.map(|b| b.status).unwrap_or(UserStatus::AskMe);
     let my_in_game = brief.map(|b| b.is_in_game).unwrap_or(false);
     let name = brief
         .map(|b| b.display_name.as_str())
         .or_else(|| profile.map(|p| p.display_name.as_str()))
-        .unwrap_or("加载中...");
+        .unwrap_or(ui.loading);
     let pronouns = profile.map(|p| p.pronouns.as_str()).unwrap_or("");
     let desc = brief.map(|b| b.status_description.as_str()).unwrap_or("");
     let langs: &[&'static str] = profile.map(|p| p.languages.as_slice()).unwrap_or(&[]);
@@ -997,12 +1079,12 @@ pub fn render_my_tab(
             c2d.text(200.0, 166.0, 0.34, theme::ACCENT_CYAN, true, &l1);
             c2d.text(200.0, 182.0, 0.34, theme::ACCENT_CYAN, true, &l2);
         }
-        c2d.text(200.0, 206.0, 0.38, theme::TEXT_SECONDARY, true, "手机打开链接 · 按 B 关闭");
-        draw_top_bar(c2d, "社交链接", my_status, my_in_game);
+        c2d.text(200.0, 206.0, 0.38, theme::TEXT_SECONDARY, true, ui.social_link_hint);
+        draw_top_bar(c2d, ui.social_links_title, my_status, my_in_game);
     } else {
         draw_unified_profile_top(
             c2d,
-            "我的个人主页",
+            ui.my_profile_title,
             my_status,
             my_in_game,
             "me:avatar",
@@ -1016,6 +1098,7 @@ pub fn render_my_tab(
             &badge_keys,
             my_world,
             tex_map,
+            lang,
         );
     }
 
@@ -1023,8 +1106,8 @@ pub fn render_my_tab(
     c2d.set_layer(0.4);
     let base_y = 8.0 - (my_scroll_y as f32);
 
-    let bio_raw = profile.map(|p| p.bio.as_str()).unwrap_or("正在加载个人简介...");
-    let lines = wrap_bio_lines(bio_raw, 17);
+    let bio_raw = profile.map(|p| p.bio.as_str()).unwrap_or(ui.loading_my_bio);
+    let lines = wrap_bio_lines(bio_raw, 25, ui.no_bio);
     let has_more = lines.len() > 4;
     let shown_count = if bio_expanded { lines.len().min(16) } else { lines.len().min(4) };
     let text_h = (shown_count as f32) * 16.0;
@@ -1034,7 +1117,7 @@ pub fn render_my_tab(
 
     c2d.rect(9.0, base_y, 302.0, card_h, theme::BG_SURFACE);
     c2d.rect_outline(9.0, base_y, 302.0, card_h, 1.0, if bio_expanded { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE });
-    c2d.text(18.0, base_y + 8.0, 0.44, theme::TEXT_PRIMARY, false, "个人简介");
+    c2d.text(18.0, base_y + 8.0, 0.44, theme::TEXT_PRIMARY, false, ui.bio_section_title);
 
     for (line_idx, line) in lines.iter().take(shown_count).enumerate() {
         c2d.text(
@@ -1050,7 +1133,14 @@ pub fn render_my_tab(
     let mut toggle_btn_y = None;
     if has_more {
         let by = base_y + 30.0 + text_h;
-        c2d.text(18.0, by + 4.0, 0.34, theme::TEXT_SECONDARY, false, &format!("共 {} 行", lines.len()));
+        c2d.text(
+            18.0,
+            by + 4.0,
+            0.34,
+            theme::TEXT_SECONDARY,
+            false,
+            &format!("{}{}{}", ui.lines_total_prefix, lines.len(), ui.lines_total_suffix),
+        );
         c2d.rect(222.0, by, 80.0, 22.0, if bio_expanded { theme::BG_SELECTED } else { theme::BG_ELEVATED });
         c2d.rect_outline(222.0, by, 80.0, 22.0, 1.0, theme::BORDER_FOCUS);
         c2d.text(
@@ -1059,7 +1149,7 @@ pub fn render_my_tab(
             0.36,
             theme::ACCENT_CYAN,
             true,
-            if bio_expanded { "收起" } else { "展开全部" },
+            if bio_expanded { ui.collapse_btn } else { ui.expand_btn },
         );
         toggle_btn_y = Some(by);
     }
@@ -1081,11 +1171,11 @@ pub fn render_my_tab(
     let foot_y = base_y + card_h + 12.0;
     c2d.rect(9.0, foot_y, 146.0, 36.0, theme::BG_ELEVATED);
     c2d.rect_outline(9.0, foot_y, 146.0, 36.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(82.0, foot_y + 10.0, 0.46, theme::TEXT_PRIMARY, true, "设置");
+    c2d.text(82.0, foot_y + 10.0, 0.46, theme::TEXT_PRIMARY, true, ui.settings_btn);
 
     c2d.rect(165.0, foot_y, 146.0, 36.0, rgba(0x3D, 0x14, 0x1A, 0xFF));
     c2d.rect_outline(165.0, foot_y, 146.0, 36.0, 1.2, rgba(0xEF, 0x44, 0x44, 0xFF));
-    c2d.text(238.0, foot_y + 10.0, 0.46, rgba(0xEF, 0x44, 0x44, 0xFF), true, "退出登录");
+    c2d.text(238.0, foot_y + 10.0, 0.46, rgba(0xEF, 0x44, 0x44, 0xFF), true, ui.logout_btn);
 
     c2d.set_layer(0.75);
     c2d.circle(292.0, 182.0, 17.0, theme::ACCENT_CYAN);
@@ -1095,7 +1185,7 @@ pub fn render_my_tab(
     c2d.line(295.0, 175.0, 299.0, 179.0, 1.4, theme::ACCENT_CYAN);
     c2d.line(284.0, 190.5, 299.0, 190.5, 1.5, theme::BG_BASE);
 
-    draw_bottom_nav(c2d, 3);
+    draw_bottom_nav_lang(c2d, 3, lang);
 
     let max_scroll = ((card_h as i32) + 72 - BOTTOM_LIST_VIEWPORT_H).max(0);
     (toggle_btn_y, links_y, max_scroll)
@@ -1108,20 +1198,22 @@ pub fn render_password_login(
     password_len: usize,
     selected_btn: usize,
     status_msg: &str,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
     c2d.rect(0.0, 0.0, 400.0, 26.0, theme::BG_SURFACE);
     c2d.rect(0.0, 26.0, 400.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(14.0, 5.0, 0.46, theme::TEXT_PRIMARY, false, "账号密码登录 · VRChat");
+    c2d.text(14.0, 5.0, 0.46, theme::TEXT_PRIMARY, false, ui.password_login_title);
 
     // 用户名输入框（明文显示）
     let u_focus = selected_btn == 0;
     c2d.rect(36.0, 46.0, 328.0, 54.0, if u_focus { theme::BG_SELECTED } else { theme::BG_SURFACE });
     c2d.rect_outline(36.0, 46.0, 328.0, 54.0, if u_focus { 1.5 } else { 1.0 }, if u_focus { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE });
-    c2d.text(48.0, 53.0, 0.36, theme::ACCENT_CYAN, false, "用户名或邮箱");
+    c2d.text(48.0, 53.0, 0.36, theme::ACCENT_CYAN, false, ui.username_or_email_label);
     let u_disp = if username.is_empty() {
-        "未输入（请在下屏点击输入）"
+        ui.username_empty_placeholder
     } else {
         username
     };
@@ -1138,9 +1230,9 @@ pub fn render_password_login(
     let p_focus = selected_btn == 1;
     c2d.rect(36.0, 114.0, 328.0, 54.0, if p_focus { theme::BG_SELECTED } else { theme::BG_SURFACE });
     c2d.rect_outline(36.0, 114.0, 328.0, 54.0, if p_focus { 1.5 } else { 1.0 }, if p_focus { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE });
-    c2d.text(48.0, 121.0, 0.36, theme::TEXT_SECONDARY, false, "密码（已隐藏）");
+    c2d.text(48.0, 121.0, 0.36, theme::TEXT_SECONDARY, false, ui.password_label_hidden);
     let p_disp = if password_len == 0 {
-        String::from("未输入")
+        ui.not_entered.to_string()
     } else {
         "*".repeat(password_len.min(20))
     };
@@ -1156,23 +1248,31 @@ pub fn render_password_login(
     let hint = if !status_msg.is_empty() {
         status_msg
     } else {
-        "若开启 2FA，登录后将自动弹出验证码输入框"
+        ui.two_factor_hint
     };
-    c2d.text(200.0, 194.0, 0.38, theme::TEXT_SECONDARY, true, &truncate_chars(hint, 32));
+    c2d.text(200.0, 194.0, 0.38, theme::TEXT_SECONDARY, true, &truncate_chars(hint, 48));
 
     // 下屏操作按钮
     c2d.begin_bottom(theme::BG_BASE);
     c2d.set_layer(0.4);
     let rows = [
-        (18.0f32, "输入用户名 / 邮箱", if username.is_empty() { "点击输入" } else { "已填写" }),
-        (68.0f32, "输入密码", if password_len == 0 { "点击输入" } else { "已填写" }),
+        (
+            18.0f32,
+            ui.username_input_label,
+            if username.is_empty() { ui.tap_to_input } else { ui.filled },
+        ),
+        (
+            68.0f32,
+            ui.password_input_label,
+            if password_len == 0 { ui.tap_to_input } else { ui.filled },
+        ),
     ];
     for (i, (y, lbl, st)) in rows.iter().enumerate() {
         let act = selected_btn == i;
         c2d.rect(20.0, *y, 280.0, 40.0, if act { theme::BG_SELECTED } else { theme::BG_SURFACE });
         c2d.rect_outline(20.0, *y, 280.0, 40.0, if act { 1.5 } else { 1.0 }, if act { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE });
         c2d.text(32.0, *y + 11.0, 0.45, if act { theme::ACCENT_CYAN } else { theme::TEXT_PRIMARY }, false, lbl);
-        c2d.text(286.0, *y + 13.0, 0.36, theme::TEXT_SECONDARY, false, st);
+        c2d.text(266.0, *y + 13.0, 0.36, theme::TEXT_SECONDARY, true, st);
     }
 
     // 主登录按钮
@@ -1181,12 +1281,12 @@ pub fn render_password_login(
     if login_act {
         c2d.rect_outline(18.0, 120.0, 284.0, 46.0, 2.0, theme::TEXT_PRIMARY);
     }
-    c2d.text(160.0, 134.0, 0.50, theme::BG_BASE, true, "登录 VRChat");
+    c2d.text(160.0, 134.0, 0.50, theme::BG_BASE, true, ui.login_vrchat_btn);
 
     // 返回扫码登录胶囊
     c2d.rect(96.0, 194.0, 128.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(96.0, 194.0, 128.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(160.0, 200.0, 0.40, theme::TEXT_PRIMARY, true, "‹ 返回扫码登录");
+    c2d.text(160.0, 200.0, 0.40, theme::TEXT_PRIMARY, true, ui.back_to_qr_login_btn);
 }
 
 /// 渲染 05c · 编辑状态与签名页（上屏实时预览；下屏左四色状态灯 + 右状态语输入框 + 底保存/取消）
@@ -1196,13 +1296,15 @@ pub fn render_edit_status(
     edit_status: UserStatus,
     edit_desc: &str,
     tex_map: &HashMap<String, u32>,
+    lang: AppLang,
 ) {
+    let ui = ui_text(lang);
     let my_in_game = my_brief.map(|b| b.is_in_game).unwrap_or(false);
-    let my_name = my_brief.map(|b| b.display_name.as_str()).unwrap_or("VRChat 用户");
+    let my_name = my_brief.map(|b| b.display_name.as_str()).unwrap_or(ui.vrchat_user_fallback);
 
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
-    draw_top_bar(c2d, "状态预览", edit_status, my_in_game);
+    draw_top_bar(c2d, ui.status_preview_title, edit_status, my_in_game);
 
     c2d.set_layer(0.4);
     c2d.rect(24.0, 52.0, 352.0, 118.0, theme::BG_SURFACE);
@@ -1213,21 +1315,21 @@ pub fn render_edit_status(
     c2d.text(122.0, 70.0, 0.56, theme::TEXT_PRIMARY, false, &truncate_chars(my_name, 16));
     let st_col = status_color(edit_status);
     c2d.circle(127.0, 104.0, 4.5, st_col);
-    c2d.text(138.0, 96.0, 0.44, st_col, false, edit_status.display_label());
-    let desc_show = if edit_desc.is_empty() { "（无状态语）" } else { edit_desc };
+    c2d.text(138.0, 96.0, 0.44, st_col, false, ui.status_label(edit_status));
+    let desc_show = if edit_desc.is_empty() { ui.no_status_desc } else { edit_desc };
     c2d.text(122.0, 122.0, 0.42, theme::TEXT_SECONDARY, false, &truncate_chars(desc_show, 20));
-    c2d.text(200.0, 194.0, 0.38, theme::TEXT_SECONDARY, true, "点击下屏「保存更改」同步至 VRChat");
+    c2d.text(200.0, 194.0, 0.38, theme::TEXT_SECONDARY, true, ui.edit_status_hint);
 
     // 下屏：左 4 色灯 + 右状态语框 + 底取消/保存
     c2d.begin_bottom(theme::BG_BASE);
     c2d.set_layer(0.4);
-    c2d.text(12.0, 10.0, 0.44, theme::TEXT_PRIMARY, false, "选择在线状态与状态语");
+    c2d.text(12.0, 10.0, 0.44, theme::TEXT_PRIMARY, false, ui.choose_status_title);
 
     let lights = [
-        (UserStatus::JoinMe, "Join Me"),
-        (UserStatus::Active, "Online"),
-        (UserStatus::AskMe, "Ask Me"),
-        (UserStatus::Busy, "Do Not Disturb"),
+        (UserStatus::JoinMe, ui.status_join_me),
+        (UserStatus::Active, ui.status_online),
+        (UserStatus::AskMe, ui.status_ask_me),
+        (UserStatus::Busy, ui.status_busy),
     ];
     for (i, (st, lbl)) in lights.iter().enumerate() {
         let y = 36.0 + (i as f32) * 38.0;
@@ -1242,21 +1344,25 @@ pub fn render_edit_status(
     // 右侧状态语输入框（点击弹软键盘）
     c2d.rect(150.0, 36.0, 158.0, 146.0, theme::BG_SURFACE);
     c2d.rect_outline(150.0, 36.0, 158.0, 146.0, 1.5, theme::BORDER_FOCUS);
-    c2d.text(160.0, 44.0, 0.40, theme::ACCENT_CYAN, false, "状态语输入框");
-    let lines = wrap_bio_lines(if edit_desc.is_empty() { "点击输入状态语" } else { edit_desc }, 10);
+    c2d.text(160.0, 44.0, 0.40, theme::ACCENT_CYAN, false, ui.status_desc_input_title);
+    let lines = wrap_bio_lines(
+        if edit_desc.is_empty() { ui.status_desc_placeholder } else { edit_desc },
+        10,
+        ui.no_status_desc,
+    );
     for (li, line) in lines.iter().take(4).enumerate() {
         c2d.text(160.0, 68.0 + (li as f32) * 18.0, 0.38, theme::TEXT_PRIMARY, false, line);
     }
     c2d.rect(162.0, 150.0, 134.0, 22.0, theme::BG_ELEVATED);
-    c2d.text(229.0, 154.0, 0.34, theme::TEXT_SECONDARY, true, "点击弹出虚拟键盘");
+    c2d.text(229.0, 154.0, 0.34, theme::TEXT_SECONDARY, true, ui.tap_open_keyboard);
 
     // 底部操作栏
     c2d.rect(12.0, 196.0, 142.0, 32.0, theme::BG_ELEVATED);
     c2d.rect_outline(12.0, 196.0, 142.0, 32.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(83.0, 204.0, 0.42, theme::TEXT_PRIMARY, true, "‹ 取消");
+    c2d.text(83.0, 204.0, 0.42, theme::TEXT_PRIMARY, true, ui.btn_cancel);
 
     c2d.rect(166.0, 196.0, 142.0, 32.0, theme::ACCENT_CYAN);
-    c2d.text(237.0, 204.0, 0.42, theme::BG_BASE, true, "保存更改");
+    c2d.text(237.0, 204.0, 0.42, theme::BG_BASE, true, ui.btn_save_changes);
 }
 
 /// 渲染 07 · 设置页面（上屏高清预编 SVG Logo + VRCDS + 版本号；下屏语言切换 + 精确缓存大小清理 + 开源许可证入口）
@@ -1267,6 +1373,7 @@ pub fn render_settings(
     toast: &str,
     tex_map: &HashMap<String, u32>,
 ) {
+    let ui = ui_text(lang);
     c2d.begin_top(theme::BG_BASE);
     c2d.set_layer(0.4);
 
@@ -1278,7 +1385,7 @@ pub fn render_settings(
     }
 
     c2d.text(200.0, 134.0, 0.72, theme::TEXT_PRIMARY, true, "VRCDS");
-    c2d.text(200.0, 166.0, 0.44, theme::TEXT_SECONDARY, true, "v0.4.0");
+    c2d.text(200.0, 166.0, 0.44, theme::TEXT_SECONDARY, true, "v0.1.0");
     if !toast.is_empty() {
         c2d.text(200.0, 202.0, 0.40, theme::ACCENT_CYAN, true, toast);
     }
@@ -1290,7 +1397,7 @@ pub fn render_settings(
     // 语言卡片
     c2d.rect(14.0, 12.0, 292.0, 90.0, theme::BG_SURFACE);
     c2d.rect_outline(14.0, 12.0, 292.0, 90.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(24.0, 19.0, 0.42, theme::TEXT_PRIMARY, false, "语言 / Language");
+    c2d.text(24.0, 19.0, 0.42, theme::TEXT_PRIMARY, false, ui.language_section_title);
 
     let lang_items = [
         (AppLang::ZhCn, "简体中文", 24.0f32, 42.0f32),
@@ -1308,23 +1415,24 @@ pub fn render_settings(
     // 清除图片缓存按钮（右侧精确显示当前缓存大小 KB/MB）
     c2d.rect(14.0, 112.0, 292.0, 36.0, rgba(0x3D, 0x1D, 0x25, 0xFF));
     c2d.rect_outline(14.0, 112.0, 292.0, 36.0, 1.0, rgba(0xE5, 0x4A, 0x5D, 0xFF));
-    c2d.text(26.0, 122.0, 0.44, theme::TEXT_PRIMARY, false, "清除图片缓存");
+    c2d.text(26.0, 122.0, 0.44, theme::TEXT_PRIMARY, false, ui.clear_cache_btn);
     c2d.text(266.0, 124.0, 0.38, rgba(0xE5, 0x4A, 0x5D, 0xFF), true, cache_size_label);
 
     // 开源许可证入口按钮
     c2d.rect(14.0, 156.0, 292.0, 36.0, theme::BG_SURFACE);
     c2d.rect_outline(14.0, 156.0, 292.0, 36.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(26.0, 166.0, 0.44, theme::TEXT_PRIMARY, false, "开源许可证");
-    c2d.text(286.0, 165.0, 0.46, theme::TEXT_SECONDARY, false, "›");
+    c2d.text(26.0, 166.0, 0.44, theme::TEXT_PRIMARY, false, ui.licenses_btn);
+    c2d.text(286.0, 165.0, 0.46, theme::TEXT_SECONDARY, false, ">");
 
     // 返回我的胶囊
     c2d.rect(108.0, 202.0, 104.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(108.0, 202.0, 104.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(160.0, 208.0, 0.40, theme::TEXT_PRIMARY, true, "‹ 返回我的");
+    c2d.text(160.0, 208.0, 0.40, theme::TEXT_PRIMARY, true, ui.back_to_my_btn);
 }
 
 /// 渲染 07b · 开源许可证子页面（下屏可点击项目列表；上屏完整许可证正文支持摇杆/十字键上下翻页）
-pub fn render_licenses(c2d: &C2dRenderer, selected_idx: usize, scroll_y: i32) -> i32 {
+pub fn render_licenses(c2d: &C2dRenderer, selected_idx: usize, scroll_y: i32, lang: AppLang) -> i32 {
+    let ui = ui_text(lang);
     let entry = &OPEN_SOURCE_LICENSES[selected_idx.min(OPEN_SOURCE_LICENSES.len() - 1)];
 
     // 将许可证原文按 400px 宽度折行（保留段落空行）
@@ -1388,39 +1496,39 @@ pub fn render_licenses(c2d: &C2dRenderer, selected_idx: usize, scroll_y: i32) ->
     c2d.rect(0.0, 27.0, 400.0, 1.0, theme::BORDER_SUBTLE);
     let hdr_left = format!("{} · {}", entry.name, entry.license);
     c2d.text(12.0, 6.0, 0.40, theme::ACCENT_CYAN, false, &truncate_chars(&hdr_left, 28));
-    c2d.text(286.0, 7.0, 0.33, theme::TEXT_SECONDARY, false, "摇杆/十字键翻页");
+    c2d.text(286.0, 7.0, 0.33, theme::TEXT_SECONDARY, false, ui.licenses_scroll_hint);
 
-    // 下屏：可点击开源项目列表 + 底部固定返回按钮
+    // 下屏：可点击开源项目与版权列表（7 项紧凑排布，底部留足返回栏）
     c2d.begin_bottom(theme::BG_BASE);
     c2d.set_layer(0.4);
     for (i, item) in OPEN_SOURCE_LICENSES.iter().enumerate() {
-        let y = 10.0 + (i as f32) * 31.0;
+        let y = 8.0 + (i as f32) * 27.0;
         let act = i == selected_idx;
-        c2d.rect(12.0, y, 296.0, 26.0, if act { theme::BG_SELECTED } else { theme::BG_SURFACE });
+        c2d.rect(12.0, y, 296.0, 23.0, if act { theme::BG_SELECTED } else { theme::BG_SURFACE });
         c2d.rect_outline(
             12.0,
             y,
             296.0,
-            26.0,
+            23.0,
             if act { 1.5 } else { 1.0 },
             if act { theme::BORDER_FOCUS } else { theme::BORDER_SUBTLE },
         );
         c2d.text(
             22.0,
-            y + 6.0,
-            0.37,
+            y + 4.5,
+            0.36,
             if act { theme::ACCENT_CYAN } else { theme::TEXT_PRIMARY },
             false,
             &truncate_chars(item.name, 22),
         );
-        c2d.text(258.0, y + 7.0, 0.31, theme::TEXT_SECONDARY, true, item.license);
+        c2d.text(258.0, y + 5.5, 0.30, theme::TEXT_SECONDARY, true, item.license);
     }
 
     c2d.set_layer(0.85);
     c2d.rect(0.0, 198.0, 320.0, 42.0, theme::BG_BASE);
     c2d.rect(108.0, 204.0, 104.0, 28.0, theme::BG_ELEVATED);
     c2d.rect_outline(108.0, 204.0, 104.0, 28.0, 1.0, theme::BORDER_SUBTLE);
-    c2d.text(160.0, 210.0, 0.40, theme::TEXT_PRIMARY, true, "‹ 返回设置");
+    c2d.text(160.0, 210.0, 0.40, theme::TEXT_PRIMARY, true, ui.back_to_settings_btn);
 
     max_scroll
 }
@@ -1453,13 +1561,19 @@ fn social_icon_key(url: &str) -> &'static str {
     }
 }
 
-/// 格式化房间所有者显示名：若原始名称已带“的房间”后缀则不重复拼接
-fn format_room_owner_label(raw: &str, max_chars: usize) -> String {
+/// 格式化房间所有者显示名：若原始名称已带当前语言的房间后缀则不重复拼接
+fn format_room_owner_label(raw: &str, max_chars: usize, ui: &UiText) -> String {
     let trimmed = raw.trim();
-    if trimmed.ends_with("的房间") {
+    let suffix = ui.room_owner_suffix;
+    if trimmed.ends_with(suffix.trim()) {
         truncate_chars(trimmed, max_chars).into_owned()
     } else {
-        format!("{} 的房间", truncate_chars(trimmed, max_chars.saturating_sub(4)))
+        let suffix_len = suffix.chars().count();
+        format!(
+            "{}{}",
+            truncate_chars(trimmed, max_chars.saturating_sub(suffix_len)),
+            suffix
+        )
     }
 }
 

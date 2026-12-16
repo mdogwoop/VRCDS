@@ -309,3 +309,13 @@ bool vrcds_c2d_swkbd_input(int kind, const char* hint, bool password, char* out_
     SwkbdButton btn = swkbdInputText(&swkbd, out_buf, out_cap);
     return btn == SWKBD_BUTTON_RIGHT && out_buf[0] != '\0';
 }
+
+/* 读取 3DS 系统语言（CFG_LANGUAGE_JP=0, EN=1, ZH=6, TW=11） */
+uint8_t vrcds_c2d_get_system_language(void) {
+    u8 lang = CFG_LANGUAGE_EN;
+    if (R_SUCCEEDED(cfguInit())) {
+        CFGU_GetSystemLanguage(&lang);
+        cfguExit();
+    }
+    return (uint8_t)lang;
+}

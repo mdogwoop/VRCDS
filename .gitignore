@@ -6,3 +6,9 @@
 **/*.rs.bk
 .DS_Store
 Thumbs.db
+
+# 商业授权横幅音频（独立授权，排除在 GNU GPLv3 开源仓库之外）
+assets/vrcds_banner.wav
+assets/vrcds.bnr
+VRCDS.cia
+VRCDS.3dsx

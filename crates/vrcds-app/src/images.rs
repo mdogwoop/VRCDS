@@ -45,19 +45,22 @@ pub fn clear_image_cache() -> usize {
     removed
 }
 
-/// 统计 SD 卡图片缓存目录当前占用的总字节数
+/// 统计 SD 卡图片缓存目录当前占用的总字节数（每个 `.m4` 缓存文件固定 8192 字节，省去 3DS 极慢的逐文件 stat）
 pub fn cache_total_bytes() -> u64 {
-    let mut total = 0u64;
+    let mut count = 0u64;
     if let Ok(entries) = fs::read_dir(CACHE_DIR) {
         for entry in entries.flatten() {
-            if let Ok(meta) = entry.metadata() {
-                if meta.is_file() {
-                    total = total.saturating_add(meta.len());
-                }
+            if entry
+                .file_name()
+                .to_str()
+                .map(|s| s.ends_with(".m4"))
+                .unwrap_or(false)
+            {
+                count += 1;
             }
         }
     }
-    total
+    count.saturating_mul(MORTON4_BYTES as u64)
 }
 
 /// 将字节数格式化为易读的 KB / MB 字符串（如 `0 KB`、`336 KB`、`1.4 MB`）

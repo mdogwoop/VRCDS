@@ -56,7 +56,14 @@ mod ffi {
             out_buf: *mut core::ffi::c_char,
             out_cap: usize,
         ) -> bool;
+        pub fn vrcds_c2d_get_system_language() -> u8;
     }
+}
+
+/// 读取 Nintendo 3DS 系统语言代码（`CFG_LANGUAGE_JP=0`, `EN=1`, `ZH=6`, `TW=11`）
+#[cfg(target_os = "horizon")]
+pub fn system_language() -> u8 {
+    unsafe { ffi::vrcds_c2d_get_system_language() }
 }
 
 /// 3DS `citro2d` 双屏渲染器句柄（RAII 自动释放）

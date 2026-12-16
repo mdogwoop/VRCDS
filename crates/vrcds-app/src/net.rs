@@ -37,7 +37,10 @@ use vrcds_protocol::parser::{
 use vrcds_protocol::VRCDS_USER_AGENT;
 use vrcds_store::rooms::sort_friends_for_display;
 
-use crate::images::{decode_png_to_morton4, load_cached_morton4, save_cached_morton4};
+use crate::images::{
+    cache_total_bytes, decode_png_to_morton4, load_cached_morton4, save_cached_morton4,
+};
+use crate::i18n::ui_text;
 
 pub const SESSION_DIR: &str = "sdmc:/3ds/vrcds";
 pub const SESSION_FILE: &str = "sdmc:/3ds/vrcds/auth.txt";
@@ -71,21 +74,21 @@ impl AppLang {
             Self::Ja => "ja",
         }
     }
-
-    pub fn tab_labels(self) -> [&'static str; 4] {
-        match self {
-            Self::ZhCn => ["在玩", "好友", "通知", "我的"],
-            Self::ZhTw => ["在玩", "好友", "通知", "我的"],
-            Self::En => ["Active", "Friends", "Notifs", "Me"],
-            Self::Ja => ["プレイ中", "フレンド", "通知", "マイ"],
-        }
-    }
 }
 
 pub fn load_app_lang() -> AppLang {
-    fs::read_to_string(LANG_FILE)
-        .map(|s| AppLang::from_code(&s))
-        .unwrap_or(AppLang::ZhCn)
+    if let Ok(raw) = fs::read_to_string(LANG_FILE) {
+        if !raw.trim().is_empty() {
+            return AppLang::from_code(&raw);
+        }
+    }
+    // 首次启动无 lang.txt 时，自动读取 3DS 系统语言（JP=0, ZH=6, TW=11, 其余默认 English）
+    match vrcds_ui_c2d::system_language() {
+        0 => AppLang::Ja,
+        6 => AppLang::ZhCn,
+        11 => AppLang::ZhTw,
+        _ => AppLang::En,
+    }
 }
 
 pub fn save_app_lang(lang: AppLang) {
@@ -102,7 +105,7 @@ pub struct SavedAccount {
 }
 
 /// 加载全部已保存账号（自动兼容 2 列旧版 `accounts.txt` 与单账号 `auth.txt`）
-pub fn load_saved_accounts() -> Vec<SavedAccount> {
+pub fn load_saved_accounts(lang: AppLang) -> Vec<SavedAccount> {
     let mut accounts = Vec::new();
     if let Ok(raw) = fs::read_to_string(ACCOUNTS_FILE) {
         for line in raw.lines() {
@@ -126,7 +129,7 @@ pub fn load_saved_accounts() -> Vec<SavedAccount> {
     if accounts.is_empty() {
         if let Some(old_cookie) = load_session() {
             accounts.push(SavedAccount {
-                display_name: "已保存账号".to_string(),
+                display_name: ui_text(lang).saved_account_default.to_string(),
                 auth_cookie: old_cookie,
                 avatar_url: String::new(),
             });
@@ -153,8 +156,13 @@ pub fn persist_saved_accounts(accounts: &[SavedAccount]) {
 }
 
 /// 新增或更新本地账号（将最新登录的账号排到第一位，保留/更新头像缩略图 URL）
-pub fn upsert_saved_account(display_name: &str, auth_cookie: &str, avatar_url: Option<&str>) -> Vec<SavedAccount> {
-    let mut list = load_saved_accounts();
+pub fn upsert_saved_account(
+    display_name: &str,
+    auth_cookie: &str,
+    avatar_url: Option<&str>,
+    lang: AppLang,
+) -> Vec<SavedAccount> {
+    let mut list = load_saved_accounts(lang);
     let old_av = list
         .iter()
         .find(|a| a.auth_cookie == auth_cookie || a.display_name == display_name)
@@ -169,7 +177,7 @@ pub fn upsert_saved_account(display_name: &str, auth_cookie: &str, avatar_url: O
         0,
         SavedAccount {
             display_name: if display_name.is_empty() {
-                "VRChat 账号".to_string()
+                ui_text(lang).vrchat_account_fallback.to_string()
             } else {
                 display_name.to_string()
             },
@@ -184,6 +192,8 @@ pub fn upsert_saved_account(display_name: &str, auth_cookie: &str, avatar_url: O
 
 /// 主线程发给后台网络线程的指令（按 P0 互动/详情 > P1 视口世界 > P2 视口图片 严格串行调度）
 pub enum NetCmd {
+    /// 同步当前界面语言，供后台线程生成本地化错误与 Toast
+    SetLang(AppLang),
     StartDeviceLogin,
     /// 退出扫码页面时立即取消后台 5 秒设备码轮询
     CancelDeviceLogin,
@@ -200,8 +210,10 @@ pub enum NetCmd {
     },
     /// 登录成功后刷新核心列表（在线好友 + 收藏分组 + 个人主页 + 通知）
     RefreshAll(String),
-    /// 按需懒加载离线好友列表（切换到「离线」或「收藏分组」分类时拉取）
+    /// 按需懒加载离线好友列表（自动分页拉取全部 300+ 离线好友）
     FetchOfflineFriends(String),
+    /// 后台异步统计 SD 卡图片缓存大小，避免主线程点击「设置」卡顿
+    CalcCacheSize,
     /// 按视口覆盖待拉取的房间世界信息队列（FIFO 正序，从上到下严格按眼前可见顺序加载）
     SetViewportInstances {
         cookie: String,
@@ -255,6 +267,7 @@ pub enum NetEvent {
     FriendsLoaded(Vec<FriendSummary>),
     OfflineFriendsLoaded(Vec<FriendSummary>),
     FavoritesLoaded(FriendFavoritesData),
+    CacheSizeReady(u64),
     InstanceLoaded(InstanceSummary),
     MyDataLoaded {
         brief: CurrentUserBrief,
@@ -337,6 +350,7 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
 
             let mut active_device_code: Option<String> = None;
             let mut poll_interval = Duration::from_secs(5);
+            let mut lang = AppLang::ZhCn;
             let mut instance_cache: HashMap<String, InstanceSummary> = HashMap::new();
             let mut p0_q: VecDeque<NetCmd> = VecDeque::new();
             let mut p1_q: VecDeque<(String, String)> = VecDeque::new();
@@ -428,9 +442,14 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                 }
 
                 // 按 P0 -> P1 -> P2 顺序每次只执行 1 个任务，保证任何用户点击都能 ≤ 50ms 抢占插队响应
+                let ui = ui_text(lang);
                 if let Some(cmd) = p0_q.pop_front() {
                     clear_p2_cancel();
                     match cmd {
+                        NetCmd::SetLang(new_lang) => {
+                            lang = new_lang;
+                            continue;
+                        }
                         NetCmd::CancelDeviceLogin => {
                             active_device_code = None;
                             continue;
@@ -461,11 +480,17 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                         });
                                     }
                                     Err(e) => {
-                                        let _ = evt_tx.send(NetEvent::Error(format!("设备码错误: {e}")));
+                                        let _ = evt_tx.send(NetEvent::Error(format!(
+                                            "{}{}",
+                                            ui.net_err_device_code_prefix, e
+                                        )));
                                     }
                                 },
                                 Err(rc) => {
-                                    let _ = evt_tx.send(NetEvent::Error(format!("网络连接失败 ({rc})")));
+                                    let _ = evt_tx.send(NetEvent::Error(format!(
+                                        "{}{})",
+                                        ui.net_err_network_prefix, rc
+                                    )));
                                 }
                             }
                             continue;
@@ -490,7 +515,9 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                                 auth_cookie: cookie,
                                             });
                                         } else {
-                                            let _ = evt_tx.send(NetEvent::Error("登录成功但未收到 Cookie".into()));
+                                            let _ = evt_tx.send(NetEvent::Error(
+                                                ui.net_err_login_no_cookie.into(),
+                                            ));
                                         }
                                     }
                                     BasicLoginOutcome::RequiresTwoFactor { is_email_otp } => {
@@ -500,7 +527,9 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                                 is_email_otp,
                                             });
                                         } else {
-                                            let _ = evt_tx.send(NetEvent::Error("2FA 阶段未收到 Cookie".into()));
+                                            let _ = evt_tx.send(NetEvent::Error(
+                                                ui.net_err_2fa_no_cookie.into(),
+                                            ));
                                         }
                                     }
                                     BasicLoginOutcome::Failed(msg) => {
@@ -508,7 +537,10 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                     }
                                 },
                                 Err(rc) => {
-                                    let _ = evt_tx.send(NetEvent::Error(format!("登录网络错误 ({rc})")));
+                                    let _ = evt_tx.send(NetEvent::Error(format!(
+                                        "{}{})",
+                                        ui.net_err_login_network_prefix, rc
+                                    )));
                                 }
                             }
                             continue;
@@ -541,10 +573,16 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                     });
                                 }
                                 Ok(resp) => {
-                                    let _ = evt_tx.send(NetEvent::Error(format!("2FA 失败 HTTP {}", resp.status)));
+                                    let _ = evt_tx.send(NetEvent::Error(format!(
+                                        "{}{}",
+                                        ui.net_err_2fa_http_prefix, resp.status
+                                    )));
                                 }
                                 Err(rc) => {
-                                    let _ = evt_tx.send(NetEvent::Error(format!("2FA 网络错误 ({rc})")));
+                                    let _ = evt_tx.send(NetEvent::Error(format!(
+                                        "{}{})",
+                                        ui.net_err_2fa_network_prefix, rc
+                                    )));
                                 }
                             }
                             continue;
@@ -552,35 +590,73 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                         NetCmd::RefreshAll(cookie) => {
                             active_device_code = None;
                             instance_cache.clear();
-                            // 1) 拉取在线好友并按“非私人房 -> 私人房 -> 网页端”排序
-                            match vrchat_https_request(
-                                "GET",
-                                "/auth/user/friends?offline=false&n=100&offset=0",
-                                VRCDS_USER_AGENT,
-                                Some(&cookie),
-                                None,
-                                None,
-                                160 * 1024,
-                            ) {
-                                Ok(resp) if resp.status == 200 => match parse_friends_list(&resp.body) {
-                                    Ok(mut list) => {
-                                        sort_friends_for_display(&mut list);
-                                        let _ = evt_tx.send(NetEvent::FriendsLoaded(list));
+                            // 1) 自动分页拉取全部在线好友并按“非私人房 -> 私人房 -> 网页端”排序
+                            let mut all_online: Vec<FriendSummary> = Vec::new();
+                            let mut online_err: Option<NetEvent> = None;
+                            for page in 0..10usize {
+                                if is_network_aborted() {
+                                    break;
+                                }
+                                let offset = page * 100;
+                                match vrchat_https_request(
+                                    "GET",
+                                    &format!("/auth/user/friends?offline=false&n=100&offset={offset}"),
+                                    VRCDS_USER_AGENT,
+                                    Some(&cookie),
+                                    None,
+                                    None,
+                                    160 * 1024,
+                                ) {
+                                    Ok(resp) if resp.status == 200 => match parse_friends_list(&resp.body) {
+                                        Ok(batch) => {
+                                            let got = batch.len();
+                                            all_online.extend(batch);
+                                            if got < 100 {
+                                                break;
+                                            }
+                                        }
+                                        Err(_) => {
+                                            if page == 0 {
+                                                online_err = Some(NetEvent::Error(
+                                                    ui.net_err_parse_friends.into(),
+                                                ));
+                                            }
+                                            break;
+                                        }
+                                    },
+                                    Ok(resp) if resp.status == 401 => {
+                                        online_err = Some(NetEvent::SessionExpired);
+                                        break;
                                     }
-                                    Err(_) => {
-                                        let _ = evt_tx.send(NetEvent::Error("解析好友列表失败".into()));
+                                    Ok(resp) => {
+                                        if page == 0 {
+                                            online_err = Some(NetEvent::Error(format!(
+                                                "{}{}",
+                                                ui.net_err_friends_http_prefix, resp.status
+                                            )));
+                                        }
+                                        break;
                                     }
-                                },
-                                Ok(resp) if resp.status == 401 => {
-                                    let _ = evt_tx.send(NetEvent::SessionExpired);
+                                    Err(rc) => {
+                                        if page == 0 {
+                                            online_err = Some(NetEvent::Error(format!(
+                                                "{}{})",
+                                                ui.net_err_friends_network_prefix, rc
+                                            )));
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            if let Some(err_evt) = online_err {
+                                let is_expired = matches!(err_evt, NetEvent::SessionExpired);
+                                let _ = evt_tx.send(err_evt);
+                                if is_expired {
                                     continue;
                                 }
-                                Ok(resp) => {
-                                    let _ = evt_tx.send(NetEvent::Error(format!("好友请求 HTTP {}", resp.status)));
-                                }
-                                Err(rc) => {
-                                    let _ = evt_tx.send(NetEvent::Error(format!("好友网络错误 ({rc})")));
-                                }
+                            } else {
+                                sort_friends_for_display(&mut all_online);
+                                let _ = evt_tx.send(NetEvent::FriendsLoaded(all_online));
                             }
 
                             // 2) 拉取当前用户信息 + /profile/{myId}?asSelf=true（64KB 缓冲防止长简介截断）
@@ -667,7 +743,7 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                             }
                             let _ = evt_tx.send(NetEvent::NotificationsLoaded(all_notifs));
 
-                            // 4) 拉取好友收藏夹自定义分组名与收藏列表（3 组：group_0/1/2）
+                            // 4) 拉取好友收藏夹自定义分组名与分页收藏列表（最多 3 组 × 100 = 300 人）
                             let fav_groups_json = vrchat_https_request(
                                 "GET",
                                 "/favorite/groups?type=friend",
@@ -681,39 +757,79 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                             .filter(|r| r.status == 200)
                             .map(|r| r.body)
                             .unwrap_or_default();
-                            let favs_json = vrchat_https_request(
-                                "GET",
-                                "/favorites?type=friend&n=100&offset=0",
-                                VRCDS_USER_AGENT,
-                                Some(&cookie),
-                                None,
-                                None,
-                                64 * 1024,
-                            )
-                            .ok()
-                            .filter(|r| r.status == 200)
-                            .map(|r| r.body)
-                            .unwrap_or_default();
-                            let fav_data = parse_friend_favorites(&fav_groups_json, &favs_json);
+                            let mut fav_data = parse_friend_favorites(&fav_groups_json, "[]");
+                            for page in 0..4usize {
+                                if is_network_aborted() {
+                                    break;
+                                }
+                                let offset = page * 100;
+                                let Some(resp) = vrchat_https_request(
+                                    "GET",
+                                    &format!("/favorites?type=friend&n=100&offset={offset}"),
+                                    VRCDS_USER_AGENT,
+                                    Some(&cookie),
+                                    None,
+                                    None,
+                                    64 * 1024,
+                                )
+                                .ok()
+                                .filter(|r| r.status == 200) else {
+                                    break;
+                                };
+                                let batch = parse_friend_favorites("[]", &resp.body);
+                                let mut added = 0usize;
+                                for gi in 0..3 {
+                                    for uid in batch.group_user_ids[gi].iter() {
+                                        if !fav_data.group_user_ids[gi].contains(uid) {
+                                            fav_data.group_user_ids[gi].push(uid.clone());
+                                            added += 1;
+                                        }
+                                    }
+                                }
+                                if added < 100 {
+                                    break;
+                                }
+                            }
                             let _ = evt_tx.send(NetEvent::FavoritesLoaded(fav_data));
                             continue;
                         }
                         NetCmd::FetchOfflineFriends(cookie) => {
-                            if let Ok(resp) = vrchat_https_request(
-                                "GET",
-                                "/auth/user/friends?offline=true&n=100&offset=0",
-                                VRCDS_USER_AGENT,
-                                Some(&cookie),
-                                None,
-                                None,
-                                160 * 1024,
-                            ) {
-                                if resp.status == 200 {
-                                    if let Ok(list) = parse_friends_list(&resp.body) {
-                                        let _ = evt_tx.send(NetEvent::OfflineFriendsLoaded(list));
-                                    }
+                            // 自动分页拉取全部离线好友（每页 100 人，上限 10 页 = 1000 人），每拉完一页立刻增量推送！
+                            let mut all_offline: Vec<FriendSummary> = Vec::new();
+                            for page in 0..10usize {
+                                if is_network_aborted() {
+                                    break;
+                                }
+                                let offset = page * 100;
+                                let Ok(resp) = vrchat_https_request(
+                                    "GET",
+                                    &format!("/auth/user/friends?offline=true&n=100&offset={offset}"),
+                                    VRCDS_USER_AGENT,
+                                    Some(&cookie),
+                                    None,
+                                    None,
+                                    160 * 1024,
+                                ) else {
+                                    break;
+                                };
+                                if resp.status != 200 {
+                                    break;
+                                }
+                                let Ok(batch) = parse_friends_list(&resp.body) else {
+                                    break;
+                                };
+                                let got = batch.len();
+                                all_offline.extend(batch);
+                                let _ = evt_tx.send(NetEvent::OfflineFriendsLoaded(all_offline.clone()));
+                                if got < 100 {
+                                    break;
                                 }
                             }
+                            continue;
+                        }
+                        NetCmd::CalcCacheSize => {
+                            let bytes = cache_total_bytes();
+                            let _ = evt_tx.send(NetEvent::CacheSizeReady(bytes));
                             continue;
                         }
                         NetCmd::FetchInstance {
@@ -734,7 +850,8 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                     if let Ok(inst) = parse_instance_detail(&ir.body) {
                                         instance_cache.insert(inst.location.clone(), inst.clone());
                                         let _ = evt_tx.send(NetEvent::InstanceLoaded(inst));
-                                        let _ = evt_tx.send(NetEvent::Toast("房间信息已刷新".into()));
+                                        let _ = evt_tx
+                                            .send(NetEvent::Toast(ui.net_toast_room_refreshed.into()));
                                     }
                                 }
                             }
@@ -752,13 +869,20 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                                 8192,
                             ) {
                                 Ok(r) if r.status == 200 => {
-                                    let _ = evt_tx.send(NetEvent::Toast("已发送邀请到游戏内！".into()));
+                                    let _ = evt_tx
+                                        .send(NetEvent::Toast(ui.net_toast_invite_sent.into()));
                                 }
                                 Ok(r) => {
-                                    let _ = evt_tx.send(NetEvent::Toast(format!("邀请失败 HTTP {}", r.status)));
+                                    let _ = evt_tx.send(NetEvent::Toast(format!(
+                                        "{}{}",
+                                        ui.net_toast_invite_failed_prefix, r.status
+                                    )));
                                 }
                                 Err(rc) => {
-                                    let _ = evt_tx.send(NetEvent::Toast(format!("邀请网络错误 ({rc})")));
+                                    let _ = evt_tx.send(NetEvent::Toast(format!(
+                                        "{}{})",
+                                        ui.net_toast_invite_network_prefix, rc
+                                    )));
                                 }
                             }
                             continue;
@@ -1015,7 +1139,7 @@ pub fn spawn_net_worker() -> (Sender<NetCmd>, Receiver<NetEvent>, thread::JoinHa
                             }
                             DevicePollStatus::Expired | DevicePollStatus::Denied => {
                                 active_device_code = None;
-                                let _ = evt_tx.send(NetEvent::Error("二维码已失效，请点重新生成二维码".into()));
+                                let _ = evt_tx.send(NetEvent::Error(ui.net_err_qr_expired.into()));
                             }
                             DevicePollStatus::Pending => {}
                             DevicePollStatus::Failed(msg) => {
