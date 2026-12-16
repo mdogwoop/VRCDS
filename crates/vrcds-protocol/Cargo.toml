@@ -1,0 +1,11 @@
+[package]
+name = "vrcds-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VRCDS 极简零拷贝 VRChat API 协议与流式字段投影解析层（专为 Nintendo 3DS 内存约束优化）"
+
+[dependencies]
+compact_str.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "vrcds-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VRCDS Nintendo 3DS Homebrew 入口程序（使用 cargo 3ds build -p vrcds-app 构建）"
+
+[features]
+default = []
+dev-debug = []
+
+[dependencies]
+png = { version = "0.17", default-features = false }
+qrcode = { version = "0.14", default-features = false }
+serde_json.workspace = true
+vrcds-net-3ds = { path = "../vrcds-net-3ds" }
+vrcds-protocol = { path = "../vrcds-protocol" }
+vrcds-store = { path = "../vrcds-store" }
+vrcds-ui-c2d = { path = "../vrcds-ui-c2d" }
+
+[target.'cfg(target_os = "horizon")'.dependencies]
+ctru-rs = { git = "https://github.com/rust3ds/ctru-rs.git" }
+
+[package.metadata.cargo-3ds]
+name = "VRCDS"
+description = "VRChat Companion for Nintendo 3DS"
+author = "VRCDS Contributors"
+icon = "../../assets/vrcds_icon_48.png"

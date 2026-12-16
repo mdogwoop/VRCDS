@@ -1,0 +1,9 @@
+[package]
+name = "vrcds-ui-c2d"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VRCDS PICA200 citro2d 双屏硬件加速渲染与 3DS 系统共享中文字体桥接层"
+
+[build-dependencies]
+cc = "1"

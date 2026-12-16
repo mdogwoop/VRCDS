@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vrcds-protocol",
+    "crates/vrcds-store",
+    "crates/vrcds-ui-c2d",
+    "crates/vrcds-net-3ds",
+    "crates/vrcds-app",
+]
+# 主机端默认测试与构建平台无关核心库；3DS 实机构建请使用 `cargo 3ds build -p vrcds-app`
+default-members = [
+    "crates/vrcds-protocol",
+    "crates/vrcds-store",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+compact_str = { version = "0.8", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# 针对 Nintendo 3DS（Old 3DS ARM11 + New 3DS 804MHz）平衡指令缓存与极致性能的 Release 配置
+# 注：3dsx.specs 需要保留 ELF 重定位信息供 3dsxtool 打包（3dsxtool 会自动剥离调试符号），故不传 --strip-all
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = false
+
+# 图片 PNG 解压热点 crate 单独开启 -O3 加速
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3

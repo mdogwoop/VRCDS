@@ -1,0 +1,8 @@
+/target/
+**/*.3dsx
+**/*.cia
+**/*.elf
+**/*.smdh
+**/*.rs.bk
+.DS_Store
+Thumbs.db

@@ -1,0 +1,9 @@
+[package]
+name = "vrcds-net-3ds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VRCDS Nintendo 3DS 原生 soc:u + mbedTLS 2.28 轻量 HTTPS 客户端（零 Tokio）"
+
+[build-dependencies]
+cc = "1"

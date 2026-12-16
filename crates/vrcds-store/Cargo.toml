@@ -1,0 +1,14 @@
+[package]
+name = "vrcds-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VRCDS 内存池、房间聚合器与 Nintendo 3DS 320px 物理双屏贯通滚动状态机"
+
+[dependencies]
+compact_str.workspace = true
+png = { version = "0.17", default-features = false }
+vrcds-protocol = { path = "../vrcds-protocol" }
+
+[dev-dependencies]
+serde_json.workspace = true
