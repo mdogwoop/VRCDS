@@ -47,14 +47,7 @@ jobs:
             rm -rf /tmp/private-assets
           else
             echo "PRIVATE_ASSETS_TOKEN not set; generating 0.2s silent fallback WAV..."
-            python3 -c "
-import wave
-with wave.open('assets/vrcds_banner.wav', 'wb') as wf:
-    wf.setnchannels(2)
-    wf.setsampwidth(2)
-    wf.setframerate(22050)
-    wf.writeframes(b'\x00' * (22050 // 5 * 4))
-"
+            python3 -c "import wave; wf = wave.open('assets/vrcds_banner.wav', 'wb'); wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(22050); wf.writeframes(b'\x00' * (22050 // 5 * 4)); wf.close()"
           fi
 
       - name: Download bannertool & makerom (Linux)
